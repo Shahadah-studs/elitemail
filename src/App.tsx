@@ -1345,6 +1345,15 @@ export default function App() {
                   {soundEnabled ? 'Enabled' : 'Muted'}
                 </button>
               </div>
+<div className="setting-group">
+  <label>Secret Dev Mode</label>
+  <button
+    className={isUwu ? 'active' : ''}
+    onClick={() => setIsUwu((prev) => !prev)}
+  >
+    {isUwu ? 'UwU Mode: ON' : 'UwU Mode: OFF'}
+  </button>
+</div>
 
               <div className="setting-group">
                 <label>IndexedDB Backup & Restore</label>
