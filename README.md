@@ -18,6 +18,16 @@
 </div>
 
 ---
+## 💡 Why I Built This
+
+I wanted to build a real, working `@elitemail.com` webmail experience—but I didn't own the domain, and setting up traditional **SMTP/IMAP servers, MX records, SPF, and DKIM** is notoriously complicated and expensive. 
+
+So I asked: *What if the browser itself was the mail server?*
+* **PeerJS (WebRTC)** handles direct browser-to-browser delivery and file transfers without SMTP.
+* **IndexedDB** acts as the local mail database—persisting threads, folders, drafts, and Outbox retry queues.
+* **Gun.js** syncs live emoji reactions across peers over a decentralized graph.
+* **React + TypeScript** brings the whole Gmail/Outlook hybrid interface together on static GitHub Pages.
+---
 
 ## ⚠️ Experimental Disclaimer
 
