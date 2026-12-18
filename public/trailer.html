@@ -1,0 +1,422 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EliteMail Pro — 30s Launch Trailer</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    }
+
+    body {
+      background: #0b0811;
+      color: #e4e2b8;
+      height: 100vh;
+      height: 100dvh;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+    }
+
+    .void-bg {
+      position: absolute;
+      inset: 0;
+      background:
+        radial-gradient(circle at 20% 25%, rgba(168, 85, 247, 0.22) 0%, transparent 45%),
+        radial-gradient(circle at 80% 75%, rgba(45, 212, 191, 0.16) 0%, transparent 45%);
+      animation: bgPulse 10s ease-in-out infinite alternate;
+      z-index: 0;
+    }
+
+    @keyframes bgPulse {
+      0% { transform: scale(1); opacity: 0.8; }
+      100% { transform: scale(1.08); opacity: 1; }
+    }
+
+    .particles span {
+      position: absolute;
+      width: 6px;
+      height: 6px;
+      background: #a855f7;
+      border-radius: 50%;
+      box-shadow: 0 0 12px #a855f7;
+      animation: floatUp 8s linear infinite;
+      opacity: 0;
+    }
+    .particles span:nth-child(1) { left: 12%; animation-delay: 0s; }
+    .particles span:nth-child(2) { left: 28%; animation-delay: 2s; background: #2dd4bf; box-shadow: 0 0 12px #2dd4bf; }
+    .particles span:nth-child(3) { left: 52%; animation-delay: 1s; }
+    .particles span:nth-child(4) { left: 74%; animation-delay: 3.5s; background: #2dd4bf; }
+    .particles span:nth-child(5) { left: 88%; animation-delay: 1.5s; }
+
+    @keyframes floatUp {
+      0% { bottom: -10px; opacity: 0; transform: translateY(0) scale(0.7); }
+      30% { opacity: 0.85; }
+      100% { bottom: 105vh; opacity: 0; transform: translateY(-40px) scale(1.2); }
+    }
+
+    .timeline-bar {
+      position: fixed;
+      top: 0;
+      left: 0;
+      height: 4px;
+      background: linear-gradient(90deg, #a855f7, #2dd4bf);
+      box-shadow: 0 0 14px #2dd4bf;
+      width: 0%;
+      animation: timelineProgress 30s linear forwards;
+      z-index: 50;
+    }
+
+    @keyframes timelineProgress {
+      0% { width: 0%; }
+      100% { width: 100%; }
+    }
+
+    .stage {
+      position: relative;
+      width: 100%;
+      max-width: 900px;
+      height: 520px;
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+
+    .scene {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .scene-1 { animation: sceneFade 6s ease-in-out 0s forwards; }
+    .scene-2 { animation: sceneFade 6s ease-in-out 6s forwards; }
+    .scene-3 { animation: sceneFade 6s ease-in-out 12s forwards; }
+    .scene-4 { animation: sceneFade 6s ease-in-out 18s forwards; }
+    .scene-5 { animation: sceneHold 6s ease-out 24s forwards; pointer-events: auto; }
+
+    @keyframes sceneFade {
+      0%   { opacity: 0; transform: scale(0.94) translateY(16px); }
+      15%  { opacity: 1; transform: scale(1) translateY(0); }
+      85%  { opacity: 1; transform: scale(1) translateY(0); }
+      100% { opacity: 0; transform: scale(1.04) translateY(-14px); }
+    }
+
+    @keyframes sceneHold {
+      0%   { opacity: 0; transform: scale(0.92); }
+      20%  { opacity: 1; transform: scale(1); }
+      100% { opacity: 1; transform: scale(1); }
+    }
+
+    .kicker {
+      color: #2dd4bf;
+      font-size: 0.9rem;
+      font-weight: 700;
+      letter-spacing: 3px;
+      text-transform: uppercase;
+      margin-bottom: 12px;
+    }
+
+    .hero-title {
+      font-size: clamp(2.4rem, 5vw, 4rem);
+      font-weight: 800;
+      color: #f3e8ff;
+      line-height: 1.15;
+      text-shadow: 0 0 30px rgba(168, 85, 247, 0.45);
+      margin-bottom: 16px;
+    }
+
+    .gradient-text {
+      background: linear-gradient(135deg, #a855f7, #2dd4bf);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .sub {
+      color: #9f9b8c;
+      font-size: 1.15rem;
+      max-width: 600px;
+      line-height: 1.5;
+    }
+
+    .logo-box {
+      width: 96px;
+      height: 96px;
+      margin-bottom: 20px;
+      filter: drop-shadow(0 0 24px rgba(168, 85, 247, 0.65));
+      animation: iconBob 2.5s ease-in-out infinite alternate;
+    }
+
+    @keyframes iconBob {
+      from { transform: translateY(0); }
+      to { transform: translateY(-8px); }
+    }
+    .p2p-diagram {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 20px;
+      margin-top: 28px;
+      background: #1b1429;
+      border: 1px solid #2e2247;
+      padding: 24px 32px;
+      border-radius: 16px;
+      box-shadow: 0 0 35px rgba(168, 85, 247, 0.2);
+    }
+
+    .node-pill {
+      background: #130e1d;
+      border: 1px solid #2dd4bf;
+      color: #2dd4bf;
+      padding: 10px 18px;
+      border-radius: 24px;
+      font-weight: 600;
+      font-size: 0.95rem;
+    }
+
+    .beam {
+      width: 140px;
+      height: 4px;
+      background: #2e2247;
+      border-radius: 4px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .beam::after {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: -40%;
+      width: 40%;
+      height: 100%;
+      background: linear-gradient(90deg, transparent, #2dd4bf, #a855f7);
+      animation: packetShoot 1.2s linear infinite;
+    }
+
+    @keyframes packetShoot {
+      0% { left: -40%; }
+      100% { left: 100%; }
+    }
+
+    .mock-mail {
+      width: 100%;
+      max-width: 560px;
+      background: #1b1429;
+      border: 1px solid #a855f7;
+      border-radius: 14px;
+      padding: 22px;
+      text-align: left;
+      margin-top: 24px;
+      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.6);
+    }
+
+    .mock-mail-top {
+      display: flex;
+      justify-content: space-between;
+      color: #2dd4bf;
+      font-weight: 700;
+      font-size: 0.9rem;
+      margin-bottom: 8px;
+    }
+
+    .mock-mail-body {
+      color: #e4e2b8;
+      font-size: 0.98rem;
+      line-height: 1.5;
+      margin-bottom: 16px;
+    }
+
+    .reaction-row {
+      display: flex;
+      gap: 10px;
+    }
+
+    .r-pill {
+      background: rgba(168, 85, 247, 0.22);
+      border: 1px solid #a855f7;
+      color: #fff;
+      padding: 5px 12px;
+      border-radius: 16px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      animation: popIn 0.5s cubic-bezier(0.18, 0.89, 0.32, 1.28) backwards;
+    }
+    .r-pill:nth-child(1) { animation-delay: 13s; }
+    .r-pill:nth-child(2) { animation-delay: 13.6s; }
+    .r-pill:nth-child(3) { animation-delay: 14.2s; }
+
+    @keyframes popIn {
+      from { transform: scale(0); opacity: 0; }
+      to { transform: scale(1); opacity: 1; }
+    }
+
+    .feat-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 14px;
+      width: 100%;
+      max-width: 640px;
+      margin-top: 24px;
+    }
+
+    .feat-card {
+      background: #1b1429;
+      border: 1px solid #2e2247;
+      padding: 16px;
+      border-radius: 12px;
+      text-align: left;
+    }
+
+    .feat-card strong {
+      display: block;
+      color: #2dd4bf;
+      font-size: 1rem;
+      margin-bottom: 4px;
+    }
+
+    .feat-card span {
+      color: #9f9b8c;
+      font-size: 0.85rem;
+    }
+
+    .cta-btn {
+      margin-top: 26px;
+      display: inline-block;
+      background: linear-gradient(135deg, #a855f7, #7e22ce);
+      color: #fff;
+      text-decoration: none;
+      padding: 14px 32px;
+      border-radius: 12px;
+      font-weight: 700;
+      font-size: 1.05rem;
+      box-shadow: 0 0 28px rgba(168, 85, 247, 0.55);
+      transition: transform 0.15s;
+    }
+
+    .cta-btn:hover {
+      transform: scale(1.04);
+    }
+
+    .replay-link {
+      margin-top: 14px;
+      background: transparent;
+      border: none;
+      color: #9f9b8c;
+      font-size: 0.85rem;
+      cursor: pointer;
+      text-decoration: underline;
+    }
+  </style>
+</head>
+<body>
+  <div class="void-bg"></div>
+  <div class="particles">
+    <span></span><span></span><span></span><span></span><span></span>
+  </div>
+  <div class="timeline-bar"></div>
+
+  <div class="stage">
+    <!-- SCENE 1: 0s - 6s -->
+    <section class="scene scene-1">
+      <div class="logo-box">
+        <svg xmlns="http://w3.org" viewBox="0 0 64 64" width="96" height="96">
+          <defs>
+            <linearGradient id="endGlow" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#a855f7" />
+              <stop offset="100%" stop-color="#2dd4bf" />
+            </linearGradient>
+          </defs>
+          <rect x="4" y="4" width="56" height="56" rx="14" fill="#120b1e" stroke="url(#endGlow)" stroke-width="3" />
+          <path d="M15 21h34a3 3 0 0 1 3 3v16a3 3 0 0 1-3 3H15a3 3 0 0 1-3-3V24a3 3 0 0 1 3-3z" fill="#1e1333" stroke="url(#endGlow)" stroke-width="2.5" />
+          <path d="M14 23l18 13 18-13" fill="none" stroke="#2dd4bf" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+          <circle cx="48" cy="17" r="5" fill="#a855f7" />
+        </svg>
+      </div>
+      <div class="kicker">Zero Servers • 100% Browser-Native</div>
+      <h1 class="hero-title">Meet <span class="gradient-text">EliteMail Pro</span></h1>
+      <p class="sub">An experimental webmail client pushing the limits of WebRTC, PeerJS, Gun.js, and IndexedDB.</p>
+    </section>
+
+    <!-- SCENE 2: 6s - 12s -->
+    <section class="scene scene-2">
+      <div class="kicker">Direct Peer-to-Peer</div>
+      <h1 class="hero-title">No SMTP. <span class="gradient-text">No Middleman.</span></h1>
+      <p class="sub">Messages and binary attachments warp directly from browser to browser with auto-retrying Outbox queues.</p>
+      <div class="p2p-diagram">
+        <div class="node-pill">alice@elitemail.com</div>
+        <div class="beam"></div>
+        <div class="node-pill">bob@elitemail.com</div>
+      </div>
+    </section>
+
+    <!-- SCENE 3: 12s - 18s -->
+    <section class="scene scene-3">
+      <div class="kicker">Gun.js Decentralized Graph</div>
+      <h1 class="hero-title">Live <span class="gradient-text">Synced Reactions</span></h1>
+      <div class="mock-mail">
+        <div class="mock-mail-top">
+          <span>alice@elitemail.com</span>
+          <span>✓✓ Read</span>
+        </div>
+        <div class="mock-mail-body">
+          Hey! Just sent this encrypted thread over WebRTC—check out the real-time Gun.js reactions below!
+        </div>
+        <div class="reaction-row">
+          <span class="r-pill">🔥 2</span>
+          <span class="r-pill">❤️ 1</span>
+          <span class="r-pill">🎉 2</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- SCENE 4: 18s - 24s -->
+    <section class="scene scene-4">
+      <div class="kicker">Packed With Power</div>
+      <h1 class="hero-title">Built Like <span class="gradient-text">Gmail &amp; Outlook</span></h1>
+      <div class="feat-grid">
+        <div class="feat-card">
+          <strong>🔒 AES-GCM Encryption</strong>
+          <span>Lock sensitive emails with Web Crypto passwords.</span>
+        </div>
+        <div class="feat-card">
+          <strong>💾 Local IndexedDB</strong>
+          <span>Full conversation threads, labels &amp; JSON backups.</span>
+        </div>
+        <div class="feat-card">
+          <strong>🎨 3 Dimension Themes</strong>
+          <span>End Void, Nether Crimson &amp; Overworld Light.</span>
+        </div>
+        <div class="feat-card">
+          <strong>🛡️ Link Guard &amp; Undo Send</strong>
+          <span>Phishing URL warnings &amp; 5-second undo window.</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- SCENE 5: 24s - 30s -->
+    <section class="scene scene-5">
+      <div class="kicker">Open Source &amp; Serverless</div>
+      <h1 class="hero-title">Claim Your <span class="gradient-text">@elitemail.com</span></h1>
+      <p class="sub">elitemail.is-cool.dev</p>
+      <a href="/" class="cta-btn">Launch EliteMail Now</a>
+      <button class="replay-link" onclick="window.location.reload()">↻ Replay 30s Trailer</button>
+    </section>
+  </div>
+</body>
+</html>
