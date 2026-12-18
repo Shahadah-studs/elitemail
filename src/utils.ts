@@ -1,108 +1,77 @@
-import { EmailMessage } from './types';
-import { db } from './db';
+const toB64 = (buf: Uint8Array) => btoa(String.fromCharCode(...buf));
+const fromB64 = (str: string) => Uint8Array.from(atob(str), (c) => c.charCodeAt(0));
 
-// Feature 17: Web Audio End-Portal Chime (Zero external MP3 files needed)
-export function playEndChime() {
-  try {
-    const ctx = new (window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)();
-    const notes = [523.25, 659.25, 783.99, 1046.5]; // C5, E5, G5, C6
-    notes.forEach((freq, i) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, ctx.currentTime + i * 0.09);
-      gain.gain.setValueAtTime(0.08, ctx.currentTime + i * 0.09);
-      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + i * 0.09 + 0.45);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(ctx.currentTime + i * 0.09);
-      osc.stop(ctx.currentTime + i * 0.09 + 0.45);
-    });
-  } catch {
-    // Audio blocked before user interaction
-  }
-}
-
-// Feature 19: Web Crypto API AES-GCM Encryption
-async function deriveKey(password: string, salt: Uint8Array): Promise<CryptoKey> {
+export async function encryptText(plain: string, password: string) {
   const enc = new TextEncoder();
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
   const keyMaterial = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveKey']);
-  return crypto.subtle.deriveKey(
-    { name: 'PBKDF2', salt, iterations: 100000, hash: 'SHA-256' },
+  const key = await crypto.subtle.deriveKey(
+    { name: 'PBKDF2', salt: salt as BufferSource, iterations: 100000, hash: 'SHA-256' },
     keyMaterial,
     { name: 'AES-GCM', length: 256 },
     false,
-    ['encrypt', 'decrypt']
+    ['encrypt']
   );
+  const cipher = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv as BufferSource }, key, enc.encode(plain));
+  return { cipher: toB64(new Uint8Array(cipher)), salt: toB64(salt), iv: toB64(iv) };
 }
 
-export async function encryptText(plainText: string, password: string): Promise<string> {
-  const salt = crypto.getRandomValues(new Uint8Array(16));
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const key = await deriveKey(password, salt);
-  const cipher = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(plainText));
-  const combined = new Uint8Array(salt.length + iv.length + cipher.byteLength);
-  combined.set(salt, 0);
-  combined.set(iv, salt.length);
-  combined.set(new Uint8Array(cipher), salt.length + iv.length);
-  return btoa(String.fromCharCode(...combined));
-}
-
-export async function decryptText(cipherB64: string, password: string): Promise<string> {
-  const raw = Uint8Array.from(atob(cipherB64), (c) => c.charCodeAt(0));
-  const salt = raw.slice(0, 16);
-  const iv = raw.slice(16, 28);
-  const data = raw.slice(28);
-  const key = await deriveKey(password, salt);
-  const decrypted = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, data);
+export async function decryptText(cipherB64: string, password: string, saltB64: string, ivB64: string) {
+  const enc = new TextEncoder();
+  const keyMaterial = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveKey']);
+  const key = await crypto.subtle.deriveKey(
+    { name: 'PBKDF2', salt: fromB64(saltB64) as BufferSource, iterations: 100000, hash: 'SHA-256' },
+    keyMaterial,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['decrypt']
+  );
+  const decrypted = await crypto.subtle.decrypt(
+    { name: 'AES-GCM', iv: fromB64(ivB64) as BufferSource },
+    key,
+    fromB64(cipherB64) as BufferSource
+  );
   return new TextDecoder().decode(decrypted);
 }
 
-// Feature 14: Advanced Gmail Search Operators (from:, to:, is:unread, is:starred, has:attachment, label:)
-export function matchesSearchQuery(msg: EmailMessage, rawQuery: string): boolean {
-  if (!rawQuery.trim()) return true;
-  const tokens = rawQuery.toLowerCase().trim().split(/\s+/);
-
-  return tokens.every((token) => {
-    if (token.startsWith('from:')) return msg.from.toLowerCase().includes(token.slice(5));
-    if (token.startsWith('to:')) return msg.to.toLowerCase().includes(token.slice(3));
-    if (token === 'is:unread') return !msg.read;
-    if (token === 'is:read') return msg.read;
-    if (token === 'is:starred') return msg.starred;
-    if (token === 'has:attachment') return msg.attachments && msg.attachments.length > 0;
-    if (token.startsWith('label:')) {
-      const target = token.slice(6);
-      return msg.labels?.some((l) => l.toLowerCase() === target);
-    }
-    const text = `${msg.subject} ${msg.from} ${msg.to} ${msg.body.replace(/<[^>]+>/g, '')}`.toLowerCase();
-    return text.includes(token);
-  });
+export function renderMarkdown(md: string): string {
+  return md
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/\*(.+?)\*/g, '<em>$1</em>')
+    .replace(/`(.+?)`/g, '<code>$1</code>')
+    .replace(/\[(.+?)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noreferrer">$1</a>')
+    .replace(/\n/g, '<br/>');
 }
 
-// Feature 18: Export & Import JSON Mailbox Backup
-export async function exportMailboxJSON(owner: string) {
-  const emails = await db.emails.where('owner').equals(owner).toArray();
-  const contacts = await db.contacts.where('owner').equals(owner).toArray();
-  const labels = await db.labels.where('owner').equals(owner).toArray();
-  const blob = new Blob([JSON.stringify({ version: 2, owner, emails, contacts, labels }, null, 2)], {
-    type: 'application/json'
-  });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `elitemail-backup-${owner.split('@')[0]}-${new Date().toISOString().slice(0, 10)}.json`;
-  a.click();
-  URL.revokeObjectURL(url);
-}
-
-export async function importMailboxJSON(file: File, currentOwner: string): Promise<number> {
-  const text = await file.text();
-  const data = JSON.parse(text);
-  if (!Array.isArray(data.emails)) throw new Error('Invalid EliteMail backup file');
-  const remapped = data.emails.map((e: EmailMessage) => ({ ...e, owner: currentOwner }));
-  await db.emails.bulkPut(remapped);
-  if (Array.isArray(data.labels)) {
-    await db.labels.bulkPut(data.labels.map((l: { id: string; name: string; color: string }) => ({ ...l, owner: currentOwner })));
+export function playEndChime() {
+  try {
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(523.25, ctx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(783.99, ctx.currentTime + 0.16);
+    gain.gain.setValueAtTime(0.08, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.36);
+  } catch {
+    // Audio blocked until user interaction
   }
-  return remapped.length;
 }
+
+export const QUICK_REPLIES = [
+  'Sounds good to me!',
+  'Got it, thanks!',
+  'Let me check and get back to you.',
+  'On my way!'
+];
+
+export const EMOJI_LIST = ['👍', '🔥', '❤️', '😂', '🎉', '👀', '🚀', '✨', '👾', '💜', '✅', '🙏', '(^‿^)', '¯\\_(ツ)_/¯', '(╯°□°)╯︵ ┻━┻'];
