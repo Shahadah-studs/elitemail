@@ -1,5 +1,5 @@
 import Peer, { DataConnection } from 'peerjs';
-import { EmailMessage } from './types';
+import { EmailMessage, PeerPacket } from './types';
 
 export const formatPeerId = (email: string) => {
   const user = email.split('@')[0].toLowerCase().replace(/[^a-z0-9_-]/g, '');
@@ -8,60 +8,81 @@ export const formatPeerId = (email: string) => {
 
 export class MailPeerService {
   private peer: Peer | null = null;
-  private onReceiveCallback: ((msg: EmailMessage) => void) | null = null;
 
   init(
     email: string,
     onOpen: (id: string) => void,
-    onReceive: (msg: EmailMessage) => void,
+    onPacket: (packet: PeerPacket) => void,
     onError: (err: string) => void
   ) {
-    this.onReceiveCallback = onReceive;
+    this.destroy();
     const peerId = formatPeerId(email);
-
     this.peer = new Peer(peerId);
 
     this.peer.on('open', (id) => onOpen(id));
 
     this.peer.on('connection', (conn: DataConnection) => {
       conn.on('data', (data: unknown) => {
-        const incoming = data as EmailMessage;
-        if (this.onReceiveCallback && incoming?.id) {
-          this.onReceiveCallback({
-            ...incoming,
-            folder: 'inbox',
-            read: false
-          });
+        const packet = data as PeerPacket;
+        if (packet && packet.kind) {
+          onPacket(packet);
         }
       });
     });
 
     this.peer.on('error', (err) => {
-      onError(err.message || 'PeerJS connection error');
+      // Ignore peer-unavailable errors during background presence/outbox probes
+      if (err.type !== 'peer-unavailable') {
+        onError(err.message || 'PeerJS network warning');
+      }
     });
   }
 
-  sendEmail(message: EmailMessage): Promise<void> {
-    return new Promise((resolve, reject) => {
-      if (!this.peer) return reject('Not connected to PeerJS network.');
-      const targetPeerId = formatPeerId(message.to);
-      const conn = this.peer.connect(targetPeerId);
+  sendPacket(recipientEmail: string, packet: PeerPacket, timeoutMs = 4500): Promise<boolean> {
+    return new Promise((resolve) => {
+      if (!this.peer || this.peer.disconnected) return resolve(false);
+      const targetId = formatPeerId(recipientEmail);
+      const conn = this.peer.connect(targetId, { reliable: true });
+      let settled = false;
 
-      const timeout = setTimeout(() => {
-        reject(`Recipient (${message.to}) appears offline. Both users must have EliteMail open to deliver P2P.`);
-      }, 6000);
+      const timer = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          conn.close();
+          resolve(false);
+        }
+      }, timeoutMs);
 
       conn.on('open', () => {
-        clearTimeout(timeout);
-        conn.send(message);
-        resolve();
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          conn.send(packet);
+          setTimeout(() => conn.close(), 500);
+          resolve(true);
+        }
       });
 
-      conn.on('error', (err) => {
-        clearTimeout(timeout);
-        reject(err.message);
+      conn.on('error', () => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          resolve(false);
+        }
       });
     });
+  }
+
+  sendEmail(message: EmailMessage): Promise<boolean> {
+    return this.sendPacket(message.to, { kind: 'EMAIL', message });
+  }
+
+  sendAck(senderEmail: string, messageId: string, status: 'delivered' | 'read') {
+    this.sendPacket(senderEmail, { kind: 'ACK', messageId, status }, 3000);
+  }
+
+  checkOnline(contactEmail: string): Promise<boolean> {
+    return this.sendPacket(contactEmail, { kind: 'PING' }, 2500);
   }
 
   destroy() {
