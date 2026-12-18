@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="uwuGlow" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f472b6" />
+      <stop offset="50%" stop-color="#a855f7" />
+      <stop offset="100%" stop-color="#2dd4bf" />
+    </linearGradient>
+  </defs>
+  <!-- Cute Cat Ears -->
+  <path d="M12 20 L16 6 L28 15 Z" fill="#1e1333" stroke="url(#uwuGlow)" stroke-width="2.5" stroke-linejoin="round" />
+  <path d="M52 20 L48 6 L36 15 Z" fill="#1e1333" stroke="url(#uwuGlow)" stroke-width="2.5" stroke-linejoin="round" />
+  <path d="M15 17 L17 10 L23 15 Z" fill="#f472b6" />
+  <path d="M49 17 L47 10 L41 15 Z" fill="#f472b6" />
+  <!-- Obsidian Envelope Body -->
+  <rect x="6" y="14" width="52" height="44" rx="14" fill="#120b1e" stroke="url(#uwuGlow)" stroke-width="3" />
+  <!-- UwU Face (Closed Happy Eyes + Cat Mouth) -->
+  <path d="M15 33 Q19 39 23 33" fill="none" stroke="#2dd4bf" stroke-width="2.8" stroke-linecap="round" />
+  <path d="M41 33 Q45 39 49 33" fill="none" stroke="#2dd4bf" stroke-width="2.8" stroke-linecap="round" />
+  <path d="M27 38 Q29.5 42 32 38 Q34.5 42 37 38" fill="none" stroke="#f472b6" stroke-width="2.5" stroke-linecap="round" />
+  <!-- Blush Cheeks -->
+  <ellipse cx="15" cy="40" rx="3.5" ry="2" fill="#f472b6" opacity="0.7" />
+  <ellipse cx="49" cy="40" rx="3.5" ry="2" fill="#f472b6" opacity="0.7" />
+</svg>
