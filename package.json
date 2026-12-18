@@ -5,14 +5,14 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-   "build": "vite build",
+    "build": "vite build",
     "preview": "vite preview"
   },
   "dependencies": {
     "dexie": "^4.0.10",
+    "gun": "^0.2020.1240",
     "lucide-react": "^0.468.0",
     "peerjs": "^1.5.4",
-    "gun": "^0.2020.1240"
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },
