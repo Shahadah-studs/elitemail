@@ -4,8 +4,13 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>EliteMail — Serverless P2P Webmail</title>
-  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-
+    <link id="app-favicon" rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <script>
+      if (new URLSearchParams(window.location.search).get('uwu') === 'true') {
+        document.getElementById('app-favicon').href = '/favicon-uwu.svg';
+        document.title = 'EliteMail UwU — Serverless P2P Webmail';
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>
