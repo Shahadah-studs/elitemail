@@ -166,6 +166,18 @@ export default function App() {
   const [loginInput, setLoginInput] = useState('');
 
   const [theme, setTheme] = useState<ThemeType>(() => (localStorage.getItem('elitemail_theme') as ThemeType) || 'end');
+   const [isUwu, setIsUwu] = useState<boolean>(
+    () => new URLSearchParams(window.location.search).get('uwu') === 'true'
+  );
+
+  useEffect(() => {
+    const link = document.getElementById('app-favicon') as HTMLLinkElement | null;
+    if (link) {
+      link.href = isUwu ? '/favicon-uwu.svg' : '/favicon.svg';
+    }
+    document.title = isUwu ? 'EliteMail UwU — Serverless P2P Webmail' : 'EliteMail — Serverless P2P Webmail';
+  }, [isUwu]);
+
   const [layout, setLayout] = useState<LayoutType>(() => (localStorage.getItem('elitemail_layout') as LayoutType) || 'gmail');
   const [signature, setSignature] = useState<string>(() => localStorage.getItem('elitemail_sig') || '\n\n— Sent via EliteMail P2P');
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() => localStorage.getItem('elitemail_sound') !== 'false');
@@ -686,7 +698,7 @@ export default function App() {
       <header className="topbar">
         <div className="topbar-left">
           <Sparkles size={22} color="var(--purpur-main)" />
-          <span className="logo-text">EliteMail</span>
+          <span className="logo-text">{isUwu ? 'EliteMail UwU' : 'EliteMail'}</span>
         </div>
 
         <div className="search-bar">
