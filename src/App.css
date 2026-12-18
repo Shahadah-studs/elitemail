@@ -296,12 +296,19 @@ body {
 .ribbon-status { margin-left: auto; font-size: 0.78rem; color: var(--ender-teal); }
 
 /* Workspace & Sidebar */
-.workspace { display: flex; flex: 1; overflow: hidden; }
+
+.workspace { 
+  display: flex; 
+  flex: 1; 
+  min-height: 0; 
+  overflow: hidden; 
+}
 
 .sidebar {
   width: 215px;
   flex-shrink: 0;
-  padding: 12px 10px;
+  min-height: 0;
+  padding: 12px 10px 32px 10px; 
   display: flex;
   flex-direction: column;
   background: var(--obsidian-dark);
