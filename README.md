@@ -68,3 +68,8 @@ Because there is no central mail server:
 1. Visit **[https://elitemail.is-cool.dev](https://elitemail.is-cool.dev)** and claim an identity (e.g., `alice@elitemail.com`).
 2. Open a second browser window (or use the **top-right Account Switcher**) and log in as `bob@elitemail.com`.
 3. Compose a message from `alice` to `bob`—watch it arrive in real time with sound chimes, read receipts, and live Gun.js reactions!
+
+
+---
+
+**<a href="https://elitemail.is-cool.dev/trailer.html">Watch the trailer</a>**
