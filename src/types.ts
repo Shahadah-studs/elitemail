@@ -1,50 +1,52 @@
-export type FolderType = 'inbox' | 'sent' | 'outbox' | 'drafts' | 'snoozed' | 'starred' | 'trash';
+export type FolderType = 'inbox' | 'sent' | 'starred' | 'trash' | 'outbox' | 'drafts' | 'snoozed';
 export type DeliveryStatus = 'queued' | 'sent' | 'delivered' | 'read';
 export type ThemeType = 'end' | 'nether' | 'overworld';
+export type LayoutType = 'gmail' | 'outlook';
 
 export interface Attachment {
   name: string;
-  type: string;
   size: number;
+  type: string;
   dataUrl: string;
 }
 
 export interface EmailMessage {
   id: string;
   threadId: string;
-  owner: string; // Supports multi-account isolation in IndexedDB
   from: string;
   to: string;
   cc?: string;
   subject: string;
-  body: string; // HTML or plain text
+  body: string;
+  htmlBody?: string;
   timestamp: number;
   read: boolean;
   starred: boolean;
   folder: FolderType;
-  deliveryStatus?: DeliveryStatus;
+  status?: DeliveryStatus;
+  labels?: string[];
   snoozeUntil?: number;
-  labels: string[];
-  attachments: Attachment[];
+  attachments?: Attachment[];
   encrypted?: boolean;
+  salt?: string;
+  iv?: string;
 }
 
 export interface Contact {
   email: string;
-  owner: string;
   lastSeen: number;
   online?: boolean;
 }
 
 export interface CustomLabel {
   id: string;
-  owner: string;
   name: string;
   color: string;
 }
 
-export type PeerPacket =
-  | { kind: 'EMAIL'; message: EmailMessage }
-
-  | { kind: 'ACK'; messageId: string; status: 'delivered' | 'read' }
-  | { kind: 'PING' };
+export interface PeerPacket {
+  kind: 'EMAIL' | 'ACK_DELIVERED' | 'ACK_READ' | 'PING' | 'PONG';
+  message?: EmailMessage;
+  messageId?: string;
+  sender?: string;
+}
