@@ -1,25 +1,22 @@
-import React, { useEffect, useState, useRef, useMemo } from 'react';
-import {
-  Inbox, Send, Star, Trash2, Plus, Search, Mail, AlertCircle, RefreshCw,
-  Reply, ReplyAll, Forward, Paperclip, Tag, Clock, Lock, Unlock,
-  Download, Upload, Volume2, VolumeX, Bell, Settings, Check, CheckCheck,
-  Eye, FileText, Archive, Bold, Italic, List, Code, Link as LinkIcon,
-  Users, Palette, Layout, X, Sparkles, Shield, ChevronDown, ChevronRight
-} from 'lucide-react';
+import React, { useEffect, useState, useRef } from 'react';
 import Dexie, { Table } from 'dexie';
 import Peer, { DataConnection } from 'peerjs';
+import Gun from 'gun';
+import {
+  Inbox, Send, Star, Trash2, Plus, Search, Mail, AlertCircle,
+  RefreshCw, LogOut, Reply, ReplyAll, Forward, Paperclip, Lock,
+  Unlock, Clock, Check, CheckCheck, Bell, Download, Upload,
+  Settings, Tag, Sparkles, Volume2, Users, Bold, Italic, List,
+  Code, ChevronDown, ChevronRight, Smile, Eye, ShieldAlert, ExternalLink
+} from 'lucide-react';
 import './App.css';
 
-// ==========================================
-// 1. TYPES & DATA MODELS (ALL 20 FEATURES)
-// ==========================================
-export type FolderType = 'inbox' | 'sent' | 'outbox' | 'drafts' | 'snoozed' | 'starred' | 'archive' | 'trash';
+export type FolderType = 'inbox' | 'sent' | 'outbox' | 'drafts' | 'snoozed' | 'starred' | 'trash';
 export type DeliveryStatus = 'queued' | 'sent' | 'delivered' | 'read';
 export type ThemeType = 'end' | 'nether' | 'overworld';
 export type LayoutType = 'gmail' | 'outlook';
 
 export interface Attachment {
-  id: string;
   name: string;
   type: string;
   size: number;
@@ -33,19 +30,17 @@ export interface EmailMessage {
   to: string;
   cc?: string;
   subject: string;
-  body: string; // HTML or encrypted cipher text
-  isEncrypted?: boolean;
-  iv?: string;
-  salt?: string;
+  body: string;
+  isHtml?: boolean;
   timestamp: number;
   read: boolean;
   starred: boolean;
   folder: FolderType;
   labels: string[];
-  attachments: Attachment[];
-  deliveryStatus: DeliveryStatus;
+  status?: DeliveryStatus;
   snoozeUntil?: number;
-  signature?: string;
+  encrypted?: boolean;
+  attachments?: Attachment[];
 }
 
 export interface CustomLabel {
@@ -54,24 +49,21 @@ export interface CustomLabel {
   color: string;
 }
 
-export interface ContactPresence {
+export interface ContactPeer {
   email: string;
   online: boolean;
   lastSeen: number;
 }
 
-// ==========================================
-// 2. INDEXEDDB DATABASE (DEXIE)
-// ==========================================
 class EliteMailProDB extends Dexie {
   emails!: Table<EmailMessage, string>;
   labels!: Table<CustomLabel, string>;
-  contacts!: Table<ContactPresence, string>;
+  contacts!: Table<ContactPeer, string>;
 
   constructor() {
-    super('EliteMailProDatabase');
+    super('EliteMailProDB');
     this.version(1).stores({
-      emails: 'id, threadId, from, to, timestamp, folder, starred, snoozeUntil, *labels',
+      emails: 'id, threadId, from, to, timestamp, folder, starred, status, snoozeUntil',
       labels: 'id, name',
       contacts: 'email, online, lastSeen'
     });
@@ -79,223 +71,155 @@ class EliteMailProDB extends Dexie {
 }
 
 const db = new EliteMailProDB();
+const gun = Gun(['https://herokuapp.com']);
+const REACTION_EMOJIS = ['👍', '🔥', '❤️', '😂', '🎉'];
+const QUICK_PICKER_ITEMS = [
+  '😀', '😂', '😍', '🥳', '😎', '🤔', '👍', '🔥', '❤️', '🎉',
+  '✨', '🚀', '💯', '👀', '🙏', '💜', '👾', '⚔️',
+  '(づ｡◕‿‿◕｡)づ', '¯\\_(ツ)_/¯', '(╯°□°)╯︵ ┻━┻', '(☞ﾟヮﾟ)☞'
+];
+const CANNED_REPLIES = [
+  'Sounds good!',
+  'Got it, thanks!',
+  'On my way!',
+  'Let me check and get back to you.'
+];
 
-// ==========================================
-// 3. WEB CRYPTO API (AES-GCM E2E ENCRYPTION)
-// ==========================================
-async function encryptText(plainText: string, password: string): Promise<{ cipher: string; iv: string; salt: string }> {
+const formatPeerId = (email: string) =>
+  `elitemail-${email.split('@')[0].toLowerCase().replace(/[^a-z0-9_-]/g, '')}`;
+
+const playChime = () => {
+  try {
+    const ctx = new (window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(587.33, ctx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.18);
+    gain.gain.setValueAtTime(0.12, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.36);
+  } catch {}
+};
+
+const renderSimpleMarkdown = (text: string) => {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/```([\s\(\S\)]*?)```/g, '<pre><code>$1</code></pre>')
+    .replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/\*(.+?)\*/g, '<em>$1</em>')
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
+    .replace(/\n/g, '<br/>');
+};
+
+const toB64 = (buf: ArrayBuffer | Uint8Array) =>
+  btoa(String.fromCharCode(...new Uint8Array(buf)));
+
+const fromB64 = (str: string) =>
+  Uint8Array.from(atob(str), (c) => c.charCodeAt(0));
+
+async function encryptText(plain: string, password: string): Promise<string> {
   const enc = new TextEncoder();
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const keyMaterial = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveKey']);
   const key = await crypto.subtle.deriveKey(
-    { name: 'PBKDF2', salt, iterations: 100000, hash: 'SHA-256' },
+    { name: 'PBKDF2', salt: salt as BufferSource, iterations: 100000, hash: 'SHA-256' },
     keyMaterial,
     { name: 'AES-GCM', length: 256 },
     false,
     ['encrypt']
   );
-  const encrypted = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, enc.encode(plainText));
-  const toB64 = (buf: ArrayBuffer | Uint8Array) => btoa(String.fromCharCode(...new Uint8Array(buf)));
-  return { cipher: toB64(encrypted), iv: toB64(iv), salt: toB64(salt) };
+  const cipher = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv as BufferSource }, key, enc.encode(plain));
+  return JSON.stringify({ salt: toB64(salt), iv: toB64(iv), cipher: toB64(cipher) });
 }
 
-async function decryptText(cipherB64: string, ivB64: string, saltB64: string, password: string): Promise<string> {
-  const fromB64 = (b64: string) => Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+async function decryptText(payload: string, password: string): Promise<string> {
+  const { salt, iv, cipher } = JSON.parse(payload);
   const enc = new TextEncoder();
-  const dec = new TextDecoder();
   const keyMaterial = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveKey']);
   const key = await crypto.subtle.deriveKey(
-    { name: 'PBKDF2', salt: fromB64(saltB64), iterations: 100000, hash: 'SHA-256' },
+    { name: 'PBKDF2', salt: fromB64(salt) as BufferSource, iterations: 100000, hash: 'SHA-256' },
     keyMaterial,
     { name: 'AES-GCM', length: 256 },
     false,
     ['decrypt']
   );
-  const decrypted = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(ivB64) }, key, fromB64(cipherB64));
-  return dec.decode(decrypted);
+  const decrypted = await crypto.subtle.decrypt(
+    { name: 'AES-GCM', iv: fromB64(iv) as BufferSource },
+    key,
+    fromB64(cipher) as BufferSource
+  );
+  return new TextDecoder().decode(decrypted);
 }
-
-// ==========================================
-// 4. WEB AUDIO CHIME (END PORTAL SYNTH)
-// ==========================================
-function playEndChime() {
-  try {
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    const ctx = new AudioCtx();
-    const now = ctx.currentTime;
-    const notes = [523.25, 659.25, 783.99, 1046.5];
-    notes.forEach((freq, idx) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(freq, now + idx * 0.08);
-      gain.gain.setValueAtTime(0.08, now + idx * 0.08);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.08 + 0.45);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now + idx * 0.08);
-      osc.stop(now + idx * 0.08 + 0.5);
-    });
-  } catch {
-    // Audio blocked until user gesture
-  }
-}
-
-// ==========================================
-// 5. PEERJS P2P TRANSPORT + RECEIPTS + PING
-// ==========================================
-type PeerPacket =
-  | { kind: 'EMAIL'; payload: EmailMessage }
-  | { kind: 'ACK'; messageId: string; status: 'delivered' | 'read'; from: string }
-  | { kind: 'PING'; from: string }
-  | { kind: 'PONG'; from: string };
-
-const formatPeerId = (email: string) => {
-  const user = email.split('@')[0].toLowerCase().replace(/[^a-z0-9_-]/g, '');
-  return `elitemail-${user}`;
-};
-
-class MailPeerManager {
-  private peer: Peer | null = null;
-  private onPacket: ((pkt: PeerPacket) => void) | null = null;
-
-  init(
-    email: string,
-    onOpen: () => void,
-    onPacket: (pkt: PeerPacket) => void,
-    onError: (err: string) => void
-  ) {
-    this.destroy();
-    this.onPacket = onPacket;
-    const peerId = formatPeerId(email);
-    this.peer = new Peer(peerId);
-
-    this.peer.on('open', () => onOpen());
-
-    this.peer.on('connection', (conn: DataConnection) => {
-      conn.on('data', (raw: unknown) => {
-        const pkt = raw as PeerPacket;
-        if (pkt && pkt.kind && this.onPacket) {
-          this.onPacket(pkt);
-        }
-      });
-    });
-
-    this.peer.on('error', (err) => {
-      if (err.type !== 'peer-unavailable') {
-        onError(err.message || 'PeerJS error');
-      }
-    });
-  }
-
-  sendPacket(targetEmail: string, packet: PeerPacket, timeoutMs = 4500): Promise<void> {
-    return new Promise((resolve, reject) => {
-      if (!this.peer || this.peer.disconnected) return reject(new Error('Peer node offline'));
-      const targetId = formatPeerId(targetEmail);
-      const conn = this.peer.connect(targetId, { reliable: true });
-
-      const timer = setTimeout(() => {
-        try { conn.close(); } catch { /* ignore */ }
-        reject(new Error('Recipient offline'));
-      }, timeoutMs);
-
-      conn.on('open', () => {
-        clearTimeout(timer);
-        conn.send(packet);
-        setTimeout(() => {
-          try { conn.close(); } catch { /* ignore */ }
-        }, 500);
-        resolve();
-      });
-
-      conn.on('error', (err) => {
-        clearTimeout(timer);
-        reject(err);
-      });
-    });
-  }
-
-  destroy() {
-    if (this.peer) {
-      this.peer.destroy();
-      this.peer = null;
-    }
-  }
-}
-
-const mailPeer = new MailPeerManager();
-
-// ==========================================
-// 6. MAIN APPLICATION COMPONENT
-// ==========================================
 export default function App() {
-  // Multi-Account Switcher State (#15)
-  const [accounts, setAccounts] = useState<string[]>(() => {
-    try {
-      return JSON.parse(localStorage.getItem('elitemail_accounts') || '[]');
-    } catch {
-      return [];
-    }
+  const [account, setAccount] = useState<string>(() => localStorage.getItem('elitemail_active') || '');
+  const [savedAccounts, setSavedAccounts] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem('elitemail_accounts') || '[]'); } catch { return []; }
   });
-  const [account, setAccount] = useState<string>(() => localStorage.getItem('elitemail_active_user') || '');
   const [loginInput, setLoginInput] = useState('');
-  const [showAddAccountModal, setShowAddAccountModal] = useState(false);
 
-  // Network & Presence State (#3)
-  const [status, setStatus] = useState<'connecting' | 'online' | 'error'>('connecting');
-  const [statusMsg, setStatusMsg] = useState('');
-  const [contacts, setContacts] = useState<ContactPresence[]>([]);
+  const [theme, setTheme] = useState<ThemeType>(() => (localStorage.getItem('elitemail_theme') as ThemeType) || 'end');
+  const [layout, setLayout] = useState<LayoutType>(() => (localStorage.getItem('elitemail_layout') as LayoutType) || 'gmail');
+  const [signature, setSignature] = useState<string>(() => localStorage.getItem('elitemail_sig') || '\n\n— Sent via EliteMail P2P');
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(() => localStorage.getItem('elitemail_sound') !== 'false');
 
-  // Mailbox Data & Navigation
+  const [peerStatus, setPeerStatus] = useState<'connecting' | 'online' | 'error'>('connecting');
+  const peerRef = useRef<Peer | null>(null);
+
   const [emails, setEmails] = useState<EmailMessage[]>([]);
   const [labels, setLabels] = useState<CustomLabel[]>([]);
+  const [contacts, setContacts] = useState<ContactPeer[]>([]);
   const [activeFolder, setActiveFolder] = useState<FolderType>('inbox');
   const [activeLabelFilter, setActiveLabelFilter] = useState<string | null>(null);
   const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null);
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set()); // Bulk Actions (#12)
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [searchQuery, setSearchQuery] = useState('');
-  const searchInputRef = useRef<HTMLInputElement>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Compose & Rich Text & Drafts (#4, #6, #7, #8, #19)
+  // Gun.js Live Reactions State: { [messageId]: { [emoji]: { [userEmail]: boolean } } }
+  const [reactions, setReactions] = useState<Record<string, Record<string, Record<string, boolean>>>>({});
+  const subscribedMsgIds = useRef<Set<string>>(new Set());
+
+  // Compose & Features 15, 16, 17 State
   const [isComposing, setIsComposing] = useState(false);
   const [draftId, setDraftId] = useState<string | null>(null);
-  const [replyThreadId, setReplyThreadId] = useState<string | null>(null);
+  const [composeThreadId, setComposeThreadId] = useState<string | null>(null);
   const [to, setTo] = useState('');
+  const [cc, setCc] = useState('');
   const [subject, setSubject] = useState('');
   const [attachments, setAttachments] = useState<Attachment[]>([]);
-  const [encryptPassword, setEncryptPassword] = useState('');
+  const [encryptPass, setEncryptPass] = useState('');
   const [showEncryptInput, setShowEncryptInput] = useState(false);
-  const editorRef = useRef<HTMLDivElement>(null);
+  const [showEmojiPicker, setShowEmojiPicker] = useState(false);
+  const [showMarkdownPreview, setShowMarkdownPreview] = useState(false);
+  const editorRef = useRef<HTMLDivElement | null>(null);
 
-  // Undo Send Toast (#11)
-  const [undoToast, setUndoToast] = useState<{ msg: EmailMessage; timerId: number } | null>(null);
-
-  // Settings, Themes, Layout, Signature, Sound (#16, #17, #18, #20)
+  const [undoToast, setUndoToast] = useState<{ msg: EmailMessage; timer: number } | null>(null);
+  const [decryptedBodies, setDecryptedBodies] = useState<Record<string, string>>({});
+  const [expandedCards, setExpandedCards] = useState<Record<string, boolean>>({});
   const [showSettings, setShowSettings] = useState(false);
-  const [theme, setTheme] = useState<ThemeType>(() => (localStorage.getItem('elitemail_theme') as ThemeType) || 'end');
-  const [layout, setLayout] = useState<LayoutType>(() => (localStorage.getItem('elitemail_layout') as LayoutType) || 'gmail');
-  const [soundEnabled, setSoundEnabled] = useState<boolean>(() => localStorage.getItem('elitemail_sound') !== 'false');
-  const [signature, setSignature] = useState<string>(() => localStorage.getItem('elitemail_sig') || 'Sent via EliteMail P2P');
   const [newLabelName, setNewLabelName] = useState('');
   const [newLabelColor, setNewLabelColor] = useState('#a855f7');
+  const [pendingExternalUrl, setPendingExternalUrl] = useState<string | null>(null);
 
-  // Decrypted message cache (#19)
-  const [decryptedBodies, setDecryptedBodies] = useState<Record<string, string>>({});
-  const [collapsedMsgs, setCollapsedMsgs] = useState<Record<string, boolean>>({});
-
-  // Apply Theme & Layout attributes to document
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
     localStorage.setItem('elitemail_theme', theme);
   }, [theme]);
 
   useEffect(() => {
-    document.documentElement.setAttribute('data-layout', layout);
     localStorage.setItem('elitemail_layout', layout);
-  }, [layout]);
+    localStorage.setItem('elitemail_sig', signature);
+    localStorage.setItem('elitemail_sound', String(soundEnabled));
+  }, [layout, signature, soundEnabled]);
 
-  // Load Mailbox from IndexedDB
   const refreshData = async () => {
     const [allEmails, allLabels, allContacts] = await Promise.all([
       db.emails.orderBy('timestamp').reverse().toArray(),
@@ -307,187 +231,206 @@ export default function App() {
     setContacts(allContacts);
   };
 
-  // Seed initial welcome thread & default labels
-  const seedInitialData = async (userEmail: string) => {
-    const labelCount = await db.labels.count();
-    if (labelCount === 0) {
-      await db.labels.bulkAdd([
-        { id: 'lbl-important', name: 'Important', color: '#f43f5e' },
-        { id: 'lbl-school', name: 'School / Work', color: '#2dd4bf' },
-        { id: 'lbl-gaming', name: 'Gaming', color: '#a855f7' }
-      ]);
-    }
-    const emailCount = await db.emails.where('to').equals(userEmail).count();
-    if (emailCount === 0) {
-      await db.emails.add({
-        id: crypto.randomUUID(),
-        threadId: crypto.randomUUID(),
-        from: 'welcome@elitemail.com',
-        to: userEmail,
-        subject: 'Welcome to EliteMail Pro (All 20 P2P Features Active)',
-        body: `<p>Welcome <strong>${userEmail}</strong>!</p>
-        <p>Your browser is running a full serverless webmail client backed by <strong>IndexedDB</strong> and <strong>PeerJS</strong>.</p>
-        <ul>
-          <li><strong>Smart Outbox Queue (#1):</strong> Messages to offline peers auto-retry every 15s until delivered.</li>
-          <li><strong>Delivery & Read Receipts (#2):</strong> Watch checkmarks turn into double-teal ticks when opened.</li>
-          <li><strong>Keyboard Shortcuts (#13):</strong> Press <code>C</code> to compose, <code>/</code> to search, <code>J/K</code> to navigate threads.</li>
-          <li><strong>E2E Encryption (#19):</strong> Click the Lock icon when composing to encrypt with AES-GCM.</li>
-        </ul>`,
-        timestamp: Date.now(),
-        read: false,
-        starred: true,
-        folder: 'inbox',
-        labels: ['Important'],
-        attachments: [],
-        deliveryStatus: 'read'
+  // Subscribe to Gun.js reactions for loaded emails
+  useEffect(() => {
+    emails.forEach((msg) => {
+      if (subscribedMsgIds.current.has(msg.id)) return;
+      subscribedMsgIds.current.add(msg.id);
+
+      REACTION_EMOJIS.forEach((emoji) => {
+        gun
+          .get('elitemail-reactions')
+          .get(msg.id)
+          .get(emoji)
+          .map()
+          .on((val: unknown, userKey: string) => {
+            if (!userKey || userKey === '_') return;
+            setReactions((prev) => ({
+              ...prev,
+              [msg.id]: {
+                ...(prev[msg.id] || {}),
+                [emoji]: {
+                  ...(prev[msg.id]?.[emoji] || {}),
+                  [userKey]: Boolean(val)
+                }
+              }
+            }));
+          });
       });
-    }
-    await refreshData();
+    });
+  }, [emails]);
+
+  const toggleReaction = (messageId: string, emoji: string) => {
+    if (!account) return;
+    const current = Boolean(reactions[messageId]?.[emoji]?.[account]);
+    gun
+      .get('elitemail-reactions')
+      .get(messageId)
+      .get(emoji)
+      .get(account)
+      .put(!current);
+  };
+  const sendPacket = (targetEmail: string, payload: unknown): Promise<void> => {
+    return new Promise((resolve, reject) => {
+      const peer = peerRef.current;
+      if (!peer || peer.disconnected) return reject('Offline');
+      const conn: DataConnection = peer.connect(formatPeerId(targetEmail));
+      const timeout = setTimeout(() => {
+        conn.close();
+        reject('Peer offline');
+      }, 4500);
+
+      conn.on('open', () => {
+        clearTimeout(timeout);
+        conn.send(payload);
+        setTimeout(() => conn.close(), 500);
+        resolve();
+      });
+      conn.on('error', () => {
+        clearTimeout(timeout);
+        reject('Connection failed');
+      });
+    });
   };
 
-  // Initialize PeerJS & Packet Handlers
+  const deliverEmailNow = async (msg: EmailMessage) => {
+    try {
+      await sendPacket(msg.to, { kind: 'EMAIL', message: msg });
+      await db.emails.update(msg.id, { folder: 'sent', status: 'sent' });
+      await db.contacts.put({ email: msg.to, online: true, lastSeen: Date.now() });
+    } catch {
+      await db.emails.update(msg.id, { folder: 'outbox', status: 'queued' });
+      await db.contacts.put({ email: msg.to, online: false, lastSeen: Date.now() });
+    }
+    refreshData();
+  };
+
   useEffect(() => {
     if (!account) return;
-    seedInitialData(account);
 
-    mailPeer.init(
-      account,
-      () => {
-        setStatus('online');
-        setStatusMsg('P2P Node Active');
-        processOutboxQueue();
-      },
-      async (pkt) => {
-        if (pkt.kind === 'EMAIL') {
-          const incoming: EmailMessage = {
-            ...pkt.payload,
-            folder: 'inbox',
-            read: false,
-            deliveryStatus: 'delivered'
-          };
+    const initAccount = async () => {
+      const count = await db.emails.count();
+      if (count === 0) {
+        await db.labels.bulkPut([
+          { id: 'lbl-1', name: 'Important', color: '#ef4444' },
+          { id: 'lbl-2', name: 'Projects', color: '#2dd4bf' }
+        ]);
+        await db.emails.add({
+          id: crypto.randomUUID(),
+          threadId: 'welcome-thread',
+          from: 'welcome@elitemail.com',
+          to: account,
+          subject: 'Welcome to EliteMail Pro (Gun.js + P2P)',
+          body: `<p>Welcome <strong>${account}</strong>!</p><p>Try clicking the <strong>emoji reactions</strong> below—they sync across peers via <strong>Gun.js</strong> even if a peer goes offline!</p>`,
+          isHtml: true,
+          timestamp: Date.now(),
+          read: false,
+          starred: true,
+          folder: 'inbox',
+          labels: ['Important']
+        });
+      }
+      refreshData();
+    };
+    initAccount();
+
+    setPeerStatus('connecting');
+    const peer = new Peer(formatPeerId(account));
+    peerRef.current = peer;
+
+    peer.on('open', () => setPeerStatus('online'));
+    peer.on('error', () => setPeerStatus('error'));
+
+    peer.on('connection', (conn) => {
+      conn.on('data', async (raw: unknown) => {
+        const packet = raw as { kind?: string; message?: EmailMessage; msgId?: string; status?: DeliveryStatus; from?: string };
+        if (packet.kind === 'EMAIL' && packet.message) {
+          const incoming: EmailMessage = { ...packet.message, folder: 'inbox', read: false, labels: [] };
           await db.emails.put(incoming);
           await db.contacts.put({ email: incoming.from, online: true, lastSeen: Date.now() });
-          await refreshData();
-
-          // Send Delivery ACK (#2)
-          mailPeer.sendPacket(incoming.from, { kind: 'ACK', messageId: incoming.id, status: 'delivered', from: account }).catch(() => {});
-
-          // Sound & Desktop Notification (#17)
-          if (soundEnabled) playEndChime();
+          sendPacket(incoming.from, { kind: 'ACK', msgId: incoming.id, status: 'delivered' }).catch(() => {});
+          if (soundEnabled) playChime();
           if ('Notification' in window && Notification.permission === 'granted' && document.hidden) {
             new Notification(`New mail from ${incoming.from}`, { body: incoming.subject });
           }
-        } else if (pkt.kind === 'ACK') {
-          await db.emails.update(pkt.messageId, { deliveryStatus: pkt.status });
-          await db.contacts.put({ email: pkt.from, online: true, lastSeen: Date.now() });
-          await refreshData();
-        } else if (pkt.kind === 'PING') {
-          await db.contacts.put({ email: pkt.from, online: true, lastSeen: Date.now() });
-          mailPeer.sendPacket(pkt.from, { kind: 'PONG', from: account }).catch(() => {});
-          await refreshData();
-        } else if (pkt.kind === 'PONG') {
-          await db.contacts.put({ email: pkt.from, online: true, lastSeen: Date.now() });
-          await refreshData();
+          refreshData();
+        } else if (packet.kind === 'ACK' && packet.msgId && packet.status) {
+          await db.emails.update(packet.msgId, { status: packet.status });
+          refreshData();
+        } else if (packet.kind === 'PING' && packet.from) {
+          sendPacket(packet.from, { kind: 'PONG', from: account }).catch(() => {});
+        } else if (packet.kind === 'PONG' && packet.from) {
+          await db.contacts.put({ email: packet.from, online: true, lastSeen: Date.now() });
+          refreshData();
         }
-      },
-      (err) => {
-        setStatus('error');
-        setStatusMsg(err);
-      }
-    );
+      });
+    });
 
-    return () => mailPeer.destroy();
-  }, [account]);
-
-  // ==========================================
-  // BACKGROUND WORKERS: OUTBOX RETRY (#1), SNOOZE (#10), PRESENCE (#3)
-  // ==========================================
-  const processOutboxQueue = async () => {
-    if (!account) return;
-    const queued = await db.emails.where('folder').equals('outbox').toArray();
-    for (const msg of queued) {
-      if (msg.from !== account) continue;
-      try {
-        await mailPeer.sendPacket(msg.to, { kind: 'EMAIL', payload: msg });
-        await db.emails.update(msg.id, { folder: 'sent', deliveryStatus: 'delivered', timestamp: Date.now() });
-        await db.contacts.put({ email: msg.to, online: true, lastSeen: Date.now() });
-      } catch {
-        // Still offline; remains in outbox for next cycle
-      }
-    }
-    if (queued.length > 0) await refreshData();
-  };
-
-  useEffect(() => {
-    if (!account) return;
     const interval = setInterval(async () => {
-      // 1. Retry Outbox (#1)
-      await processOutboxQueue();
-
-      // 2. Wake up Snoozed Emails (#10)
-      const now = Date.now();
+      const queued = await db.emails.where('folder').equals('outbox').toArray();
+      for (const q of queued) {
+        await deliverEmailNow(q);
+      }
       const snoozed = await db.emails.where('folder').equals('snoozed').toArray();
-      for (const item of snoozed) {
-        if (item.snoozeUntil && item.snoozeUntil <= now) {
-          await db.emails.update(item.id, { folder: 'inbox', snoozeUntil: undefined, read: false });
-          if (soundEnabled) playEndChime();
+      for (const s of snoozed) {
+        if (s.snoozeUntil && s.snoozeUntil <= Date.now()) {
+          await db.emails.update(s.id, { folder: 'inbox', snoozeUntil: undefined, read: false });
+          refreshData();
         }
       }
-
-      // 3. Ping known contacts for live Online presence (#3)
-      const known = await db.contacts.toArray();
-      for (const c of known) {
-        if (c.email === account || c.email === 'welcome@elitemail.com') continue;
-        mailPeer.sendPacket(c.email, { kind: 'PING', from: account }, 2500).catch(async () => {
-          await db.contacts.update(c.email, { online: false });
-        });
+      const allContacts = await db.contacts.toArray();
+      for (const c of allContacts) {
+        if (c.email !== account) {
+          sendPacket(c.email, { kind: 'PING', from: account }).catch(async () => {
+            await db.contacts.update(c.email, { online: false });
+            refreshData();
+          });
+        }
       }
-      await refreshData();
     }, 15000);
 
-    return () => clearInterval(interval);
+    return () => {
+      clearInterval(interval);
+      peer.destroy();
+      peerRef.current = null;
+    };
   }, [account, soundEnabled]);
 
-  // ==========================================
-  // DRAFT AUTO-SAVE WORKER (#4)
-  // ==========================================
   useEffect(() => {
     if (!isComposing || !account) return;
     const timer = setTimeout(async () => {
       const htmlBody = editorRef.current?.innerHTML || '';
-      if (!to.trim() && !subject.trim() && !htmlBody.trim()) return;
+      if (!to && !subject && !htmlBody) return;
       const id = draftId || crypto.randomUUID();
       if (!draftId) setDraftId(id);
       await db.emails.put({
         id,
-        threadId: replyThreadId || crypto.randomUUID(),
+        threadId: composeThreadId || id,
         from: account,
-        to: to.trim(),
-        subject: subject.trim() || '(No Subject)',
+        to,
+        cc,
+        subject: subject || '(No Subject)',
         body: htmlBody,
+        isHtml: true,
         timestamp: Date.now(),
         read: true,
         starred: false,
         folder: 'drafts',
         labels: [],
-        attachments,
-        deliveryStatus: 'queued'
+        attachments
       });
-      await refreshData();
-    }, 1800);
+      refreshData();
+    }, 2000);
     return () => clearTimeout(timer);
-  }, [to, subject, attachments, isComposing]);
+  }, [isComposing, to, cc, subject, attachments]);
 
-  // ==========================================
-  // KEYBOARD SHORTCUTS (#13)
-  // ==========================================
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
-      const isEditable = (e.target as HTMLElement)?.isContentEditable;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || isEditable) return;
+      const editable = (e.target as HTMLElement)?.isContentEditable;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || editable) return;
 
-      if (e.key.toLowerCase() === 'c') {
+      if (e.key === 'c' || e.key === 'C') {
         e.preventDefault();
         openNewCompose();
       } else if (e.key === '/') {
@@ -496,214 +439,139 @@ export default function App() {
       } else if (e.key === 'Escape') {
         setIsComposing(false);
         setShowSettings(false);
-      } else if (e.key.toLowerCase() === 'j' || e.key.toLowerCase() === 'k') {
-        if (threadList.length === 0) return;
-        const idx = threadList.findIndex(t => t.threadId === selectedThreadId);
-        const nextIdx = e.key.toLowerCase() === 'j'
-          ? Math.min(threadList.length - 1, idx + 1)
-          : Math.max(0, idx - 1);
-        openThread(threadList[nextIdx].threadId);
+        setPendingExternalUrl(null);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  });
-
-  // ==========================================
-  // ACCOUNT MANAGEMENT (#15)
-  // ==========================================
-  const handleAddOrSwitchAccount = (rawUser: string) => {
-    const clean = rawUser.trim().toLowerCase().replace(/@elitemail\.com$/, '');
+  }, []);
+  const handleLogin = (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = loginInput.trim().toLowerCase().replace(/@elitemail\.com$/, '');
     if (!clean) return;
-    const fullEmail = `${clean}@elitemail.com`;
-    const updatedList = Array.from(new Set([...accounts, fullEmail]));
-    setAccounts(updatedList);
-    localStorage.setItem('elitemail_accounts', JSON.stringify(updatedList));
-    localStorage.setItem('elitemail_active_user', fullEmail);
-    setAccount(fullEmail);
-    setLoginInput('');
-    setShowAddAccountModal(false);
-    setSelectedThreadId(null);
-
+    const full = `${clean}@elitemail.com`;
+    const updated = Array.from(new Set([full, ...savedAccounts]));
+    localStorage.setItem('elitemail_accounts', JSON.stringify(updated));
+    localStorage.setItem('elitemail_active', full);
+    setSavedAccounts(updated);
+    setAccount(full);
     if ('Notification' in window && Notification.permission === 'default') {
       Notification.requestPermission();
     }
   };
 
-  // ==========================================
-  // COMPOSE, RICH TEXT, ATTACHMENTS, UNDO SEND
-  // ==========================================
-  const openNewCompose = (prefill?: { to?: string; subject?: string; body?: string; threadId?: string; draft?: EmailMessage }) => {
-    setDraftId(prefill?.draft?.id || null);
-    setReplyThreadId(prefill?.threadId || prefill?.draft?.threadId || null);
-    setTo(prefill?.to || prefill?.draft?.to || '');
-    setSubject(prefill?.subject || prefill?.draft?.subject || '');
-    setAttachments(prefill?.draft?.attachments || []);
-    setEncryptPassword('');
+  const switchAccount = (email: string) => {
+    localStorage.setItem('elitemail_active', email);
+    setSelectedThreadId(null);
+    setAccount(email);
+  };
+
+  const openNewCompose = (opts?: { to?: string; cc?: string; subject?: string; body?: string; threadId?: string; draft?: EmailMessage }) => {
+    setDraftId(opts?.draft?.id || null);
+    setComposeThreadId(opts?.threadId || opts?.draft?.threadId || null);
+    setTo(opts?.to || opts?.draft?.to || '');
+    setCc(opts?.cc || opts?.draft?.cc || '');
+    setSubject(opts?.subject || opts?.draft?.subject || '');
+    setAttachments(opts?.draft?.attachments || []);
+    setEncryptPass('');
     setShowEncryptInput(false);
+    setShowEmojiPicker(false);
+    setShowMarkdownPreview(false);
     setIsComposing(true);
     setTimeout(() => {
       if (editorRef.current) {
-        editorRef.current.innerHTML = prefill?.body || prefill?.draft?.body || (signature ? `<br><br><div style="opacity:0.7">--<br>${signature}</div>` : '');
+        editorRef.current.innerHTML = opts?.draft?.body || opts?.body || renderSimpleMarkdown(signature);
       }
     }, 20);
   };
 
-  const applyFormat = (cmd: string, val?: string) => {
-    document.execCommand(cmd, false, val);
-    editorRef.current?.focus();
-  };
-
-  const handleFileAttach = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    if (!files) return;
-    Array.from(files).forEach(file => {
-      if (file.size > 2 * 1024 * 1024) {
-        alert(`"${file.name}" exceeds 2MB WebRTC limit.`);
-        return;
-      }
-      const reader = new FileReader();
-      reader.onload = () => {
-        setAttachments(prev => [...prev, {
-          id: crypto.randomUUID(),
-          name: file.name,
-          type: file.type,
-          size: file.size,
-          dataUrl: reader.result as string
-        }]);
-      };
-      reader.readAsDataURL(file);
-    });
-    e.target.value = '';
-  };
-
-  const handleSendWithUndo = async (e: React.FormEvent) => {
+  const handleQueueSend = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!to.trim()) return;
     const recipient = to.includes('@') ? to.trim().toLowerCase() : `${to.trim().toLowerCase()}@elitemail.com`;
-    let finalBody = editorRef.current?.innerHTML || '';
+    let bodyContent = editorRef.current?.innerHTML || '';
     let isEncrypted = false;
-    let iv: string | undefined;
-    let salt: string | undefined;
 
-    if (showEncryptInput && encryptPassword.trim()) {
-      const enc = await encryptText(finalBody, encryptPassword.trim());
-      finalBody = enc.cipher;
-      iv = enc.iv;
-      salt = enc.salt;
+    if (showEncryptInput && encryptPass.trim()) {
+      bodyContent = await encryptText(bodyContent, encryptPass.trim());
       isEncrypted = true;
     }
 
     const msgId = draftId || crypto.randomUUID();
     const newMsg: EmailMessage = {
       id: msgId,
-      threadId: replyThreadId || crypto.randomUUID(),
+      threadId: composeThreadId || msgId,
       from: account,
       to: recipient,
+      cc: cc.trim() || undefined,
       subject: subject.trim() || '(No Subject)',
-      body: finalBody,
-      isEncrypted,
-      iv,
-      salt,
+      body: bodyContent,
+      isHtml: !isEncrypted,
       timestamp: Date.now(),
       read: true,
       starred: false,
       folder: 'outbox',
       labels: [],
-      attachments,
-      deliveryStatus: 'queued'
+      status: 'queued',
+      encrypted: isEncrypted,
+      attachments
     };
 
     await db.emails.put(newMsg);
-    await db.contacts.put({ email: recipient, online: false, lastSeen: Date.now() });
     setIsComposing(false);
     setDraftId(null);
-    await refreshData();
+    refreshData();
 
-    // 5-Second Undo Send Window (#11)
-    const timerId = window.setTimeout(async () => {
+    const timer = window.setTimeout(() => {
       setUndoToast(null);
-      try {
-        await mailPeer.sendPacket(recipient, { kind: 'EMAIL', payload: newMsg });
-        await db.emails.update(msgId, { folder: 'sent', deliveryStatus: 'delivered' });
-        await db.contacts.put({ email: recipient, online: true, lastSeen: Date.now() });
-      } catch {
-        // Stays in Outbox for automatic retry (#1)
-      }
-      await refreshData();
+      deliverEmailNow(newMsg);
     }, 5000);
-
-    setUndoToast({ msg: newMsg, timerId });
+    setUndoToast({ msg: newMsg, timer });
   };
 
-  const cancelUndoSend = async () => {
+  const handleUndoSend = async () => {
     if (!undoToast) return;
-    clearTimeout(undoToast.timerId);
+    clearTimeout(undoToast.timer);
     const { msg } = undoToast;
     setUndoToast(null);
     await db.emails.update(msg.id, { folder: 'drafts' });
-    await refreshData();
+    refreshData();
     openNewCompose({ draft: msg });
   };
 
-  // ==========================================
-  // THREADING (#5), READ RECEIPTS (#2), ACTIONS
-  // ==========================================
-  const openThread = async (threadId: string) => {
-    setSelectedThreadId(threadId);
-    const msgs = emails.filter(m => m.threadId === threadId);
-    for (const m of msgs) {
-      if (!m.read) {
-        await db.emails.update(m.id, { read: true });
-        if (m.from !== account && m.from !== 'welcome@elitemail.com') {
-          mailPeer.sendPacket(m.from, { kind: 'ACK', messageId: m.id, status: 'read', from: account }).catch(() => {});
-        }
+  const handleFileAttach = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files) return;
+    Array.from(files).forEach((file) => {
+      if (file.size > 2 * 1024 * 1024) {
+        alert(`${file.name} exceeds 2MB P2P limit.`);
+        return;
       }
-    }
-    await refreshData();
+      const reader = new FileReader();
+      reader.onload = () => {
+        setAttachments((prev) => [...prev, { name: file.name, type: file.type, size: file.size, dataUrl: reader.result as string }]);
+      };
+      reader.readAsDataURL(file);
+    });
   };
 
-  const handleSnooze = async (threadId: string, hours: number) => {
-    const snoozeUntil = Date.now() + hours * 3600 * 1000;
-    const msgs = emails.filter(m => m.threadId === threadId);
-    for (const m of msgs) {
-      await db.emails.update(m.id, { folder: 'snoozed', snoozeUntil });
-    }
-    setSelectedThreadId(null);
-    await refreshData();
+  const insertAtCursor = (textToInsert: string) => {
+    if (!editorRef.current) return;
+    editorRef.current.focus();
+    document.execCommand('insertText', false, textToInsert);
   };
 
-  const handleBulkAction = async (action: 'read' | 'archive' | 'trash') => {
-    for (const tid of selectedIds) {
-      const msgs = emails.filter(m => m.threadId === tid);
-      for (const m of msgs) {
-        if (action === 'read') await db.emails.update(m.id, { read: true });
-        if (action === 'archive') await db.emails.update(m.id, { folder: 'archive' });
-        if (action === 'trash') {
-          if (m.folder === 'trash') await db.emails.delete(m.id);
-          else await db.emails.update(m.id, { folder: 'trash' });
-        }
-      }
+  // Feature #17: Phishing & External Link Warning Interceptor
+  const handleBodyClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    const anchor = (e.target as HTMLElement).closest('a');
+    if (anchor && anchor.href) {
+      e.preventDefault();
+      setPendingExternalUrl(anchor.href);
     }
-    setSelectedIds(new Set());
-    setSelectedThreadId(null);
-    await refreshData();
   };
 
-  const toggleLabelOnThread = async (threadId: string, labelName: string) => {
-    const msgs = emails.filter(m => m.threadId === threadId);
-    for (const m of msgs) {
-      const has = m.labels.includes(labelName);
-      const nextLabels = has ? m.labels.filter(l => l !== labelName) : [...m.labels, labelName];
-      await db.emails.update(m.id, { labels: nextLabels });
-    }
-    await refreshData();
-  };
-
-  // Export / Import JSON Backup (#18)
-  const exportBackup = async () => {
+  const handleExportBackup = async () => {
     const data = {
-      exportedAt: new Date().toISOString(),
       emails: await db.emails.toArray(),
       labels: await db.labels.toArray(),
       contacts: await db.contacts.toArray()
@@ -712,12 +580,11 @@ export default function App() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `elitemail-backup-${account.split('@')[0]}.json`;
+    a.download = `elitemail-backup-${Date.now()}.json`;
     a.click();
-    URL.revokeObjectURL(url);
   };
 
-  const importBackup = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImportBackup = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     const reader = new FileReader();
@@ -727,250 +594,182 @@ export default function App() {
         if (parsed.emails) await db.emails.bulkPut(parsed.emails);
         if (parsed.labels) await db.labels.bulkPut(parsed.labels);
         if (parsed.contacts) await db.contacts.bulkPut(parsed.contacts);
-        await refreshData();
-        alert('Mailbox backup restored successfully!');
+        refreshData();
+        alert('Mailbox restored!');
       } catch {
-        alert('Invalid backup JSON file.');
+        alert('Invalid backup file.');
       }
     };
     reader.readAsText(file);
   };
 
-  // ==========================================
-  // ADVANCED SEARCH OPERATORS (#14) & THREAD GROUPING (#5)
-  // ==========================================
-  const threadList = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    const filtered = emails.filter(m => {
-      // Account isolation when switching accounts
-      const belongsToAccount = m.to === account || m.from === account;
-      if (!belongsToAccount) return false;
+  const filteredEmails = emails.filter((m) => {
+    let q = searchQuery.toLowerCase().trim();
+    if (q.includes('is:unread')) { if (m.read) return false; q = q.replace('is:unread', '').trim(); }
+    if (q.includes('has:attachment')) { if (!m.attachments?.length) return false; q = q.replace('has:attachment', '').trim(); }
+    if (q.startsWith('from:')) {
+      const sender = q.replace('from:', '').trim();
+      return m.from.toLowerCase().includes(sender);
+    }
+    if (q && !m.subject.toLowerCase().includes(q) && !m.from.toLowerCase().includes(q) && !m.body.toLowerCase().includes(q)) {
+      return false;
+    }
+    if (activeLabelFilter) return m.labels?.includes(activeLabelFilter) && m.folder !== 'trash';
+    if (activeFolder === 'starred') return m.starred && m.folder !== 'trash';
+    return m.folder === activeFolder;
+  });
 
-      // Search operators: from:, is:unread, has:attachment, in:
-      if (q) {
-        if (q.startsWith('from:')) return m.from.toLowerCase().includes(q.replace('from:', '').trim());
-        if (q === 'is:unread') return !m.read;
-        if (q === 'has:attachment') return m.attachments && m.attachments.length > 0;
-        const textMatch =
-          m.subject.toLowerCase().includes(q) ||
-          m.from.toLowerCase().includes(q) ||
-          m.to.toLowerCase().includes(q) ||
-          (!m.isEncrypted && m.body.toLowerCase().includes(q));
-        if (!textMatch) return false;
-      }
+  const threadsMap = new Map<string, EmailMessage[]>();
+  filteredEmails.forEach((m) => {
+    const list = threadsMap.get(m.threadId) || [];
+    list.push(m);
+    threadsMap.set(m.threadId, list);
+  });
+  const threadGroups = Array.from(threadsMap.values()).map((msgs) => msgs.sort((a, b) => a.timestamp - b.timestamp));
+  const activeThreadMessages = selectedThreadId ? emails.filter((m) => m.threadId === selectedThreadId).sort((a, b) => a.timestamp - b.timestamp) : [];
 
-      if (activeLabelFilter) {
-        return m.labels.includes(activeLabelFilter) && m.folder !== 'trash';
-      }
-      if (activeFolder === 'starred') return m.starred && m.folder !== 'trash';
-      return m.folder === activeFolder;
-    });
-
-    const map = new Map<string, { threadId: string; latest: EmailMessage; count: number; hasUnread: boolean; anyStarred: boolean }>();
-    for (const m of filtered) {
-      const existing = map.get(m.threadId);
-      if (!existing) {
-        map.set(m.threadId, {
-          threadId: m.threadId,
-          latest: m,
-          count: 1,
-          hasUnread: !m.read,
-          anyStarred: m.starred
-        });
-      } else {
-        existing.count += 1;
-        if (!m.read) existing.hasUnread = true;
-        if (m.starred) existing.anyStarred = true;
-        if (m.timestamp > existing.latest.timestamp) existing.latest = m;
+  const openThread = async (msgs: EmailMessage[]) => {
+    const latest = msgs[msgs.length - 1];
+    if (latest.folder === 'drafts') {
+      openNewCompose({ draft: latest });
+      return;
+    }
+    setSelectedThreadId(latest.threadId);
+    setExpandedCards({ [latest.id]: true });
+    for (const m of msgs) {
+      if (!m.read) {
+        await db.emails.update(m.id, { read: true });
+        if (m.from !== account) {
+          sendPacket(m.from, { kind: 'ACK', msgId: m.id, status: 'read' }).catch(() => {});
+        }
       }
     }
-    return Array.from(map.values()).sort((a, b) => b.latest.timestamp - a.latest.timestamp);
-  }, [emails, account, activeFolder, activeLabelFilter, searchQuery]);
+    refreshData();
+  };
 
-  const activeThreadMessages = useMemo(() => {
-    if (!selectedThreadId) return [];
-    return emails
-      .filter(m => m.threadId === selectedThreadId && (m.to === account || m.from === account))
-      .sort((a, b) => a.timestamp - b.timestamp);
-  }, [emails, selectedThreadId, account]);
-
-  // ==========================================
-  // RENDER: LOGIN PORTAL
-  // ==========================================
   if (!account) {
     return (
       <div className="login-wrapper">
         <div className="login-card">
           <div className="brand-header">
-            <Sparkles size={30} color="var(--ender-teal)" />
+            <Sparkles size={30} color="var(--purpur-main)" />
             <h1>EliteMail Pro</h1>
           </div>
-          <p className="subtitle">Serverless End-to-End P2P Webmail</p>
-          <form onSubmit={(e) => { e.preventDefault(); handleAddOrSwitchAccount(loginInput); }}>
+          <p className="subtitle">End-Dimension P2P Webmail + Gun.js Sync</p>
+          <form onSubmit={handleLogin}>
             <div className="email-input-group">
-              <input
-                type="text"
-                placeholder="enderwalker"
-                value={loginInput}
-                onChange={(e) => setLoginInput(e.target.value)}
-                required
-              />
+              <input type="text" placeholder="username" value={loginInput} onChange={(e) => setLoginInput(e.target.value)} required />
               <span>@elitemail.com</span>
             </div>
             <button type="submit" className="primary-btn">Enter Portal</button>
           </form>
-
-          {accounts.length > 0 && (
+          {savedAccounts.length > 0 && (
             <div className="saved-accounts-box">
-              <p>Saved Local Identities:</p>
+              <span>Quick Switch Saved Identity:</span>
               <div className="saved-chips">
-                {accounts.map(acc => (
-                  <button key={acc} onClick={() => handleAddOrSwitchAccount(acc)} className="chip-btn">
-                    {acc}
-                  </button>
+                {savedAccounts.map((acc) => (
+                  <button key={acc} className="chip-btn" onClick={() => switchAccount(acc)}>{acc}</button>
                 ))}
               </div>
             </div>
           )}
-
           <div className="disclaimer-box">
-            <AlertCircle size={18} style={{ flexShrink: 0 }} />
-            <span>
-              <strong>P2P Architecture:</strong> IndexedDB stores all threads locally while PeerJS delivers messages directly between browsers. Offline messages queue in your Outbox and auto-send when peers reconnect.
-            </span>
+            <AlertCircle size={16} />
+            <span><strong>Serverless P2P:</strong> Emails persist in IndexedDB, offline sends auto-retry via Outbox, and emoji reactions sync via Gun.js.</span>
           </div>
         </div>
       </div>
     );
   }
-
-  // ==========================================
-  // RENDER: MAIN WORKSPACE
-  // ==========================================
   return (
     <div className={`app-shell layout-${layout}`}>
-      {/* TOP BAR */}
       <header className="topbar">
         <div className="topbar-left">
-          <Sparkles size={22} color="var(--ender-teal)" />
+          <Sparkles size={22} color="var(--purpur-main)" />
           <span className="logo-text">EliteMail</span>
         </div>
 
         <div className="search-bar">
-          <Search size={17} color="var(--endstone-muted)" />
+          <Search size={16} color="var(--endstone-muted)" />
           <input
             ref={searchInputRef}
             type="text"
-            placeholder="Search (try from:alice, is:unread, has:attachment) — press /"
+            placeholder="Search (try: is:unread, has:attachment, from:alice)..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
           />
-          {searchQuery && (
-            <button className="icon-btn" onClick={() => setSearchQuery('')}><X size={14} /></button>
-          )}
         </div>
 
         <div className="topbar-right">
-          <button
-            className="icon-btn"
-            onClick={() => setSoundEnabled(!soundEnabled)}
-            title={soundEnabled ? 'Mute Chimes' : 'Enable Chimes'}
-          >
-            {soundEnabled ? <Volume2 size={18} /> : <VolumeX size={18} />}
-          </button>
-
-          <button className="icon-btn" onClick={() => setShowSettings(true)} title="Settings & Themes">
-            <Settings size={18} />
-          </button>
-
-          {/* Multi-Account Switcher (#15) */}
           <div className="account-switcher">
-            <span className={`status-dot ${status}`} />
-            <select
-              value={account}
-              onChange={(e) => {
-                if (e.target.value === '__ADD__') setShowAddAccountModal(true);
-                else handleAddOrSwitchAccount(e.target.value);
-              }}
-            >
-              {accounts.map(acc => (
+            <span className={`status-dot ${peerStatus}`} />
+            <select value={account} onChange={(e) => switchAccount(e.target.value)}>
+              {savedAccounts.map((acc) => (
                 <option key={acc} value={acc}>{acc}</option>
               ))}
-              <option value="__ADD__">+ Add another @elitemail.com</option>
             </select>
           </div>
+          <button className="icon-btn" onClick={() => setShowSettings(true)} title="Settings & Backups">
+            <Settings size={18} />
+          </button>
+          <button className="icon-btn" onClick={() => { localStorage.removeItem('elitemail_active'); setAccount(''); }} title="Add Account">
+            <LogOut size={18} />
+          </button>
         </div>
       </header>
 
-      {/* OUTLOOK RIBBON BAR (Visible when layout === 'outlook') (#20) */}
       {layout === 'outlook' && (
         <div className="outlook-ribbon">
-          <button className="ribbon-primary" onClick={() => openNewCompose()}><Plus size={16} /> New Mail</button>
-          <button onClick={() => selectedThreadId && handleBulkAction('archive')} disabled={!selectedThreadId}><Archive size={15} /> Archive</button>
-          <button onClick={() => selectedThreadId && handleBulkAction('trash')} disabled={!selectedThreadId}><Trash2 size={15} /> Delete</button>
-          <button onClick={() => processOutboxQueue()}><RefreshCw size={15} /> Sync Outbox</button>
-          <span className="ribbon-status">{status === 'online' ? '● Connected to P2P Mesh' : statusMsg}</span>
+          <button className="ribbon-primary" onClick={() => openNewCompose()}><Plus size={15} /> New Mail</button>
+          <button disabled={!activeThreadMessages.length} onClick={() => {
+            const last = activeThreadMessages[activeThreadMessages.length - 1];
+            openNewCompose({ to: last.from, subject: `Re: ${last.subject}`, threadId: last.threadId });
+          }}><Reply size={15} /> Reply</button>
+          <button disabled={!activeThreadMessages.length} onClick={async () => {
+            for (const m of activeThreadMessages) await db.emails.update(m.id, { folder: 'trash' });
+            setSelectedThreadId(null);
+            refreshData();
+          }}><Trash2 size={15} /> Delete</button>
+          <span className="ribbon-status">Node: {peerStatus.toUpperCase()} • Gun.js Synced</span>
         </div>
       )}
 
       <div className="workspace">
-        {/* LEFT SIDEBAR */}
         <aside className="sidebar">
-          {layout === 'gmail' && (
-            <button className="compose-btn" onClick={() => openNewCompose()}>
-              <Plus size={20} /> <span>Compose</span>
-            </button>
-          )}
+          <button className="compose-btn" onClick={() => openNewCompose()}>
+            <Plus size={19} /> <span>Compose</span>
+          </button>
 
           <nav className="folder-list">
             {(
               [
-                { id: 'inbox', label: 'Inbox', icon: Inbox },
-                { id: 'starred', label: 'Starred', icon: Star },
-                { id: 'snoozed', label: 'Snoozed', icon: Clock },
-                { id: 'sent', label: 'Sent', icon: Send },
-                { id: 'outbox', label: 'Outbox Queue', icon: RefreshCw },
-                { id: 'drafts', label: 'Drafts', icon: FileText },
-                { id: 'archive', label: 'Archive', icon: Archive },
-                { id: 'trash', label: 'Trash', icon: Trash2 }
+                ['inbox', 'Inbox', Inbox, emails.filter(e => e.folder === 'inbox' && !e.read).length],
+                ['starred', 'Starred', Star, 0],
+                ['sent', 'Sent', Send, 0],
+                ['outbox', 'Outbox', RefreshCw, emails.filter(e => e.folder === 'outbox').length],
+                ['drafts', 'Drafts', Mail, emails.filter(e => e.folder === 'drafts').length],
+                ['snoozed', 'Snoozed', Clock, emails.filter(e => e.folder === 'snoozed').length],
+                ['trash', 'Trash', Trash2, 0]
               ] as const
-            ).map(item => {
-              const Icon = item.icon;
-              const badgeCount = emails.filter(e =>
-                (e.to === account || e.from === account) &&
-                e.folder === item.id &&
-                (item.id === 'inbox' ? !e.read : item.id === 'outbox' || item.id === 'drafts')
-              ).length;
-              return (
-                <button
-                  key={item.id}
-                  className={activeFolder === item.id && !activeLabelFilter ? 'active' : ''}
-                  onClick={() => {
-                    setActiveFolder(item.id);
-                    setActiveLabelFilter(null);
-                    setSelectedThreadId(null);
-                    setSelectedIds(new Set());
-                  }}
-                >
-                  <Icon size={17} />
-                  <span>{item.label}</span>
-                  {badgeCount > 0 && <span className="badge">{badgeCount}</span>}
-                </button>
-              );
-            })}
+            ).map(([key, label, Icon, count]) => (
+              <button
+                key={key}
+                className={!activeLabelFilter && activeFolder === key ? 'active' : ''}
+                onClick={() => { setActiveFolder(key); setActiveLabelFilter(null); setSelectedThreadId(null); }}
+              >
+                <Icon size={17} /> <span>{label}</span>
+                {count > 0 && <span className="badge">{count}</span>}
+              </button>
+            ))}
           </nav>
 
-          {/* Custom Labels (#9) */}
           <div className="sidebar-section">
             <div className="section-title"><Tag size={13} /> LABELS</div>
-            {labels.map(lbl => (
+            {labels.map((lbl) => (
               <button
                 key={lbl.id}
                 className={`label-item ${activeLabelFilter === lbl.name ? 'active' : ''}`}
-                onClick={() => {
-                  setActiveLabelFilter(lbl.name);
-                  setSelectedThreadId(null);
-                }}
+                onClick={() => { setActiveLabelFilter(lbl.name); setSelectedThreadId(null); }}
               >
                 <span className="label-dot" style={{ background: lbl.color }} />
                 <span>{lbl.name}</span>
@@ -978,294 +777,340 @@ export default function App() {
             ))}
           </div>
 
-          {/* Live Online Contacts (#3) */}
           <div className="sidebar-section">
             <div className="section-title"><Users size={13} /> PEERS</div>
             <div className="contacts-mini">
-              {contacts.filter(c => c.email !== account).slice(0, 5).map(c => (
-                <div
-                  key={c.email}
-                  className="contact-row"
-                  onClick={() => openNewCompose({ to: c.email })}
-                  title="Click to message"
-                >
-                  <span className={`presence-dot ${c.online ? 'on' : 'off'}`} />
-                  <span className="contact-name">{c.email.split('@')[0]}</span>
+              {contacts.filter(c => c.email !== account).length === 0 ? (
+                <div style={{ fontSize: '0.75rem', color: 'var(--endstone-muted)', padding: '4px 8px' }}>
+                  No peers yet. Send an email to add one!
                 </div>
-              ))}
+              ) : (
+                contacts.filter(c => c.email !== account).map(c => (
+                  <div key={c.email} className="contact-row" onClick={() => openNewCompose({ to: c.email })} title="Click to message">
+                    <span className={`presence-dot ${c.online ? 'on' : 'off'}`} />
+                    <span className="contact-name">{c.email.split('@')[0]}</span>
+                  </div>
+                ))
+              )}
             </div>
           </div>
         </aside>
 
-        {/* MIDDLE THREAD LIST */}
         <section className="message-list">
           <div className="list-header">
             {selectedIds.size > 0 ? (
               <div className="bulk-bar">
                 <span>{selectedIds.size} selected</span>
-                <button onClick={() => handleBulkAction('read')} title="Mark Read"><Check size={15} /></button>
-                <button onClick={() => handleBulkAction('archive')} title="Archive"><Archive size={15} /></button>
-                <button onClick={() => handleBulkAction('trash')} title="Delete"><Trash2 size={15} /></button>
+                <button onClick={async () => {
+                  for (const id of selectedIds) await db.emails.update(id, { folder: 'trash' });
+                  setSelectedIds(new Set());
+                  refreshData();
+                }}><Trash2 size={14} /></button>
+                <button onClick={async () => {
+                  for (const id of selectedIds) await db.emails.update(id, { read: true });
+                  setSelectedIds(new Set());
+                  refreshData();
+                }}><CheckCheck size={14} /></button>
               </div>
             ) : (
               <>
-                <span className="folder-title">{(activeLabelFilter || activeFolder).toUpperCase()}</span>
-                <button onClick={() => processOutboxQueue()} className="icon-btn" title="Retry Outbox & Refresh">
-                  <RefreshCw size={15} />
-                </button>
+                <span>{(activeLabelFilter || activeFolder).toUpperCase()}</span>
+                <button onClick={refreshData} className="icon-btn"><RefreshCw size={15} /></button>
               </>
             )}
           </div>
 
-          {threadList.length === 0 ? (
+          {threadGroups.length === 0 ? (
             <div className="empty-state">No threads in {activeLabelFilter || activeFolder}</div>
           ) : (
-            threadList.map(({ threadId, latest, count, hasUnread, anyStarred }) => (
-              <div
-                key={threadId}
-                className={`email-row ${hasUnread ? 'unread' : ''} ${selectedThreadId === threadId ? 'selected' : ''}`}
-                onClick={() => {
-                  if (latest.folder === 'drafts') openNewCompose({ draft: latest });
-                  else openThread(threadId);
-                }}
-              >
-                <input
-                  type="checkbox"
-                  checked={selectedIds.has(threadId)}
-                  onClick={(e) => e.stopPropagation()}
-                  onChange={(e) => {
-                    const next = new Set(selectedIds);
-                    if (e.target.checked) next.add(threadId);
-                    else next.delete(threadId);
-                    setSelectedIds(next);
-                  }}
-                />
-                <button
-                  className="star-btn"
-                  onClick={async (e) => {
-                    e.stopPropagation();
-                    await db.emails.update(latest.id, { starred: !anyStarred });
-                    await refreshData();
-                  }}
+            threadGroups.map((msgs) => {
+              const latest = msgs[msgs.length - 1];
+              const unread = msgs.some((m) => !m.read);
+              return (
+                <div
+                  key={latest.threadId}
+                  className={`email-row ${unread ? 'unread' : ''} ${selectedThreadId === latest.threadId ? 'selected' : ''}`}
+                  onClick={() => openThread(msgs)}
                 >
-                  <Star size={15} fill={anyStarred ? '#facc15' : 'none'} color={anyStarred ? '#facc15' : 'var(--endstone-muted)'} />
-                </button>
-
-                <div className="row-content">
-                  <div className="row-top">
-                    <span className="sender">
-                      {latest.from === account ? `To: ${latest.to.split('@')[0]}` : latest.from.split('@')[0]}
-                      {count > 1 && <span className="thread-count">{count}</span>}
-                    </span>
-                    <span className="time">
-                      {/* Delivery & Read Checkmarks (#2) */}
-                      {latest.from === account && (
-                        <span className={`tick ${latest.deliveryStatus}`} title={`Status: ${latest.deliveryStatus}`}>
-                          {latest.deliveryStatus === 'queued' && <Clock size={12} />}
-                          {latest.deliveryStatus === 'sent' && <Check size={12} />}
-                          {latest.deliveryStatus === 'delivered' && <CheckCheck size={12} />}
-                          {latest.deliveryStatus === 'read' && <Eye size={12} />}
-                        </span>
-                      )}
-                      {new Date(latest.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                    </span>
-                  </div>
-
-                  <div className="subject">
-                    {latest.isEncrypted && <Lock size={12} style={{ marginRight: 4, verticalAlign: 'middle' }} />}
-                    {latest.subject}
-                  </div>
-
-                  <div className="snippet-row">
-                    <span className="snippet">
-                      {latest.isEncrypted ? '🔒 Encrypted message' : latest.body.replace(/<[^>]+>/g, ' ')}
-                    </span>
-                    {latest.attachments?.length > 0 && <Paperclip size={12} />}
-                  </div>
-
-                  {latest.labels?.length > 0 && (
-                    <div className="row-labels">
-                      {latest.labels.map(l => (
-                        <span key={l} className="mini-tag">{l}</span>
-                      ))}
+                  <input
+                    type="checkbox"
+                    checked={selectedIds.has(latest.id)}
+                    onClick={(e) => e.stopPropagation()}
+                    onChange={(e) => {
+                      const next = new Set(selectedIds);
+                      e.target.checked ? next.add(latest.id) : next.delete(latest.id);
+                      setSelectedIds(next);
+                    }}
+                  />
+                  <button className="star-btn" onClick={async (e) => {
+                    e.stopPropagation();
+                    await db.emails.update(latest.id, { starred: !latest.starred });
+                    refreshData();
+                  }}>
+                    <Star size={15} fill={latest.starred ? '#facc15' : 'none'} color={latest.starred ? '#facc15' : 'var(--endstone-muted)'} />
+                  </button>
+                  <div className="row-content">
+                    <div className="row-top">
+                      <span className="sender">
+                        {latest.folder === 'sent' || latest.folder === 'outbox' ? `To: ${latest.to}` : latest.from}
+                        {msgs.length > 1 && <span className="thread-count">{msgs.length}</span>}
+                      </span>
+                      <span className="time">
+                        {latest.status === 'queued' && <Clock size={12} />}
+                        {latest.status === 'sent' && <Check size={12} />}
+                        {(latest.status === 'delivered' || latest.status === 'read') && <CheckCheck size={12} className={`tick ${latest.status}`} />}
+                        {new Date(latest.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                      </span>
                     </div>
-                  )}
+                    <div className="subject">{latest.subject}</div>
+                    <div className="snippet-row">
+                      <span className="snippet">{latest.encrypted ? '🔒 Encrypted Message' : latest.body.replace(/<[^>]+>/g, '')}</span>
+                      {latest.attachments && latest.attachments.length > 0 && <Paperclip size={12} />}
+                    </div>
+                    {latest.labels?.length > 0 && (
+                      <div className="row-labels">
+                        {latest.labels.map((l) => <span key={l} className="mini-tag">{l}</span>)}
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
-            ))
+              );
+            })
           )}
         </section>
-
-        {/* RIGHT CONVERSATION READING PANE (#5) */}
         <main className="reading-pane">
           {activeThreadMessages.length > 0 ? (
-            <div className="thread-view">
+            <div className="email-detail">
               <div className="detail-header">
                 <div>
                   <h2>{activeThreadMessages[0].subject}</h2>
                   <div className="thread-tags-bar">
-                    {labels.map(lbl => {
-                      const applied = activeThreadMessages[0].labels.includes(lbl.name);
+                    {labels.map((lbl) => {
+                      const hasLabel = activeThreadMessages[0].labels?.includes(lbl.name);
                       return (
                         <button
                           key={lbl.id}
-                          className={`tag-toggle ${applied ? 'applied' : ''}`}
+                          className={`tag-toggle ${hasLabel ? 'applied' : ''}`}
                           style={{ borderColor: lbl.color }}
-                          onClick={() => toggleLabelOnThread(selectedThreadId!, lbl.name)}
+                          onClick={async () => {
+                            const curr = activeThreadMessages[0].labels || [];
+                            const next = hasLabel ? curr.filter((x) => x !== lbl.name) : [...curr, lbl.name];
+                            await db.emails.update(activeThreadMessages[0].id, { labels: next });
+                            refreshData();
+                          }}
                         >
-                          {applied ? '✓ ' : '+ '}{lbl.name}
+                          {hasLabel ? '✓ ' : '+ '}{lbl.name}
                         </button>
                       );
                     })}
                   </div>
                 </div>
-
                 <div className="detail-actions">
-                  <button className="icon-btn" onClick={() => handleSnooze(selectedThreadId!, 3)} title="Snooze 3 hours">
-                    <Clock size={17} />
+                  <button
+                    className="icon-btn"
+                    title="Snooze 3 Hours"
+                    onClick={async () => {
+                      for (const m of activeThreadMessages) {
+                        await db.emails.update(m.id, { folder: 'snoozed', snoozeUntil: Date.now() + 3 * 3600 * 1000 });
+                      }
+                      setSelectedThreadId(null);
+                      refreshData();
+                    }}
+                  >
+                    <Clock size={18} />
                   </button>
-                  <button className="icon-btn" onClick={() => { setSelectedIds(new Set([selectedThreadId!])); handleBulkAction('archive'); }} title="Archive">
-                    <Archive size={17} />
-                  </button>
-                  <button className="icon-btn" onClick={() => { setSelectedIds(new Set([selectedThreadId!])); handleBulkAction('trash'); }} title="Delete">
-                    <Trash2 size={17} />
+                  <button
+                    className="icon-btn"
+                    title="Move to Trash"
+                    onClick={async () => {
+                      for (const m of activeThreadMessages) {
+                        if (m.folder === 'trash') await db.emails.delete(m.id);
+                        else await db.emails.update(m.id, { folder: 'trash' });
+                      }
+                      setSelectedThreadId(null);
+                      refreshData();
+                    }}
+                  >
+                    <Trash2 size={18} />
                   </button>
                 </div>
               </div>
 
-              {/* Stacked Conversation Cards (#5) */}
               <div className="thread-messages">
-                {activeThreadMessages.map((msg, index) => {
-                  const isLast = index === activeThreadMessages.length - 1;
-                  const isCollapsed = collapsedMsgs[msg.id] ?? !isLast;
+                {activeThreadMessages.map((msg, idx) => {
+                  const isOpen = expandedCards[msg.id] ?? idx === activeThreadMessages.length - 1;
                   const unlockedHtml = decryptedBodies[msg.id];
+                  const msgReactions = reactions[msg.id] || {};
 
                   return (
                     <div key={msg.id} className="thread-card">
                       <div
                         className="thread-card-header"
-                        onClick={() => setCollapsedMsgs(prev => ({ ...prev, [msg.id]: !isCollapsed }))}
+                        onClick={() => setExpandedCards({ ...expandedCards, [msg.id]: !isOpen })}
                       >
                         <div className="card-sender">
-                          {isCollapsed ? <ChevronRight size={15} /> : <ChevronDown size={15} />}
+                          {isOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
                           <strong>{msg.from}</strong>
                           <span className="to-line">to {msg.to}</span>
                         </div>
                         <span className="detail-time">{new Date(msg.timestamp).toLocaleString()}</span>
                       </div>
 
-                      {!isCollapsed && (
+                      {isOpen && (
                         <div className="thread-card-body">
-                          {msg.isEncrypted && !unlockedHtml ? (
+                          {msg.encrypted && !unlockedHtml ? (
                             <div className="decrypt-box">
-                              <Lock size={20} color="var(--purpur-main)" />
-                              <p>This message is end-to-end encrypted (AES-GCM).</p>
+                              <Lock size={20} color="var(--ender-teal)" />
+                              <p>This message is AES-GCM encrypted.</p>
                               <button
                                 className="primary-btn"
                                 style={{ width: 'auto' }}
                                 onClick={async () => {
-                                  const pwd = prompt('Enter decryption password:');
-                                  if (!pwd || !msg.iv || !msg.salt) return;
+                                  const pass = prompt('Enter decryption password:');
+                                  if (!pass) return;
                                   try {
-                                    const plain = await decryptText(msg.body, msg.iv, msg.salt, pwd);
-                                    setDecryptedBodies(prev => ({ ...prev, [msg.id]: plain }));
+                                    const plain = await decryptText(msg.body, pass);
+                                    setDecryptedBodies({ ...decryptedBodies, [msg.id]: plain });
                                   } catch {
-                                    alert('Wrong decryption password!');
+                                    alert('Wrong password.');
                                   }
                                 }}
                               >
-                                <Unlock size={14} style={{ marginRight: 6 }} /> Decrypt Message
+                                <Unlock size={14} style={{ marginRight: 6 }} /> Unlock Message
                               </button>
                             </div>
                           ) : (
                             <div
                               className="html-content"
-                              dangerouslySetInnerHTML={{ __html: unlockedHtml || msg.body }}
+                              onClick={handleBodyClick}
+                              dangerouslySetInnerHTML={{
+                                __html: unlockedHtml || (msg.isHtml ? msg.body : renderSimpleMarkdown(msg.body))
+                              }}
                             />
                           )}
 
-                          {/* Attachments (#8) */}
-                          {msg.attachments?.length > 0 && (
+                          {msg.attachments && msg.attachments.length > 0 && (
                             <div className="attachments-grid">
-                              {msg.attachments.map(att => (
-                                <a key={att.id} href={att.dataUrl} download={att.name} className="attachment-chip">
-                                  <Paperclip size={13} />
-                                  <span>{att.name}</span>
-                                  <small>({Math.round(att.size / 1024)} KB)</small>
+                              {msg.attachments.map((att, i) => (
+                                <a key={i} href={att.dataUrl} download={att.name} className="attachment-chip">
+                                  <Paperclip size={13} /> {att.name} ({Math.round(att.size / 1024)}KB)
                                 </a>
                               ))}
                             </div>
                           )}
+
+                          {/* Gun.js Live Email Reactions */}
+                          <div className="reactions-bar">
+                            {REACTION_EMOJIS.map((emoji) => {
+                              const usersMap = msgReactions[emoji] || {};
+                              const count = Object.values(usersMap).filter(Boolean).length;
+                              const iReacted = Boolean(usersMap[account]);
+                              return (
+                                <button
+                                  key={emoji}
+                                  className={`reaction-pill ${iReacted ? 'reacted' : ''}`}
+                                  onClick={() => toggleReaction(msg.id, emoji)}
+                                  title="Synced via Gun.js"
+                                >
+                                  <span>{emoji}</span>
+                                  {count > 0 && <span>{count}</span>}
+                                </button>
+                              );
+                            })}
+                          </div>
                         </div>
                       )}
                     </div>
                   );
                 })}
               </div>
+              {/* Feature #20: Canned Quick-Reply Chips */}
+              <div className="quick-replies">
+                {CANNED_REPLIES.map((phrase) => {
+                  const last = activeThreadMessages[activeThreadMessages.length - 1];
+                  const replyTo = last.from === account ? last.to : last.from;
+                  return (
+                    <button
+                      key={phrase}
+                      className="quick-chip"
+                      onClick={() =>
+                        openNewCompose({
+                          to: replyTo,
+                          subject: last.subject.startsWith('Re:') ? last.subject : `Re: ${last.subject}`,
+                          threadId: last.threadId,
+                          body: `<p>${phrase}</p>${renderSimpleMarkdown(signature)}`
+                        })
+                      }
+                    >
+                      {phrase}
+                    </button>
+                  );
+                })}
+              </div>
 
-              {/* Reply / Reply All / Forward Bar (#6) */}
               <div className="reply-bar">
-                <button
-                  className="reply-btn"
-                  onClick={() => {
-                    const last = activeThreadMessages[activeThreadMessages.length - 1];
-                    const target = last.from === account ? last.to : last.from;
-                    openNewCompose({
-                      to: target,
-                      subject: last.subject.startsWith('Re:') ? last.subject : `Re: ${last.subject}`,
-                      threadId: last.threadId,
-                      body: `<br><br><blockquote>On ${new Date(last.timestamp).toLocaleString()}, ${last.from} wrote:<br>${last.body}</blockquote>`
-                    });
-                  }}
-                >
-                  <Reply size={16} /> Reply
-                </button>
-                <button
-                  className="reply-btn"
-                  onClick={() => {
-                    const last = activeThreadMessages[activeThreadMessages.length - 1];
-                    const target = last.from === account ? last.to : last.from;
-                    openNewCompose({
-                      to: target,
-                      subject: last.subject.startsWith('Re:') ? last.subject : `Re: ${last.subject}`,
-                      threadId: last.threadId
-                    });
-                  }}
-                >
-                  <ReplyAll size={16} /> Reply All
-                </button>
-                <button
-                  className="reply-btn"
-                  onClick={() => {
-                    const last = activeThreadMessages[activeThreadMessages.length - 1];
-                    openNewCompose({
-                      to: '',
-                      subject: `Fwd: ${last.subject}`,
-                      body: `<br><br>---------- Forwarded message ----------<br>From: ${last.from}<br>${last.body}`
-                    });
-                  }}
-                >
-                  <Forward size={16} /> Forward
-                </button>
+                {(() => {
+                  const last = activeThreadMessages[activeThreadMessages.length - 1];
+                  const replyTo = last.from === account ? last.to : last.from;
+                  return (
+                    <>
+                      <button
+                        className="reply-btn"
+                        onClick={() =>
+                          openNewCompose({
+                            to: replyTo,
+                            subject: last.subject.startsWith('Re:') ? last.subject : `Re: ${last.subject}`,
+                            threadId: last.threadId,
+                            body: `<br/><br/><blockquote>On ${new Date(last.timestamp).toLocaleString()}, ${last.from} wrote:<br/>${last.body}</blockquote>`
+                          })
+                        }
+                      >
+                        <Reply size={15} /> Reply
+                      </button>
+                      <button
+                        className="reply-btn"
+                        onClick={() =>
+                          openNewCompose({
+                            to: replyTo,
+                            cc: last.cc,
+                            subject: last.subject.startsWith('Re:') ? last.subject : `Re: ${last.subject}`,
+                            threadId: last.threadId
+                          })
+                        }
+                      >
+                        <ReplyAll size={15} /> Reply All
+                      </button>
+                      <button
+                        className="reply-btn"
+                        onClick={() =>
+                          openNewCompose({
+                            subject: `Fwd: ${last.subject}`,
+                            body: `<br/><br/>---------- Forwarded message ----------<br/>From: ${last.from}<br/>${last.body}`
+                          })
+                        }
+                      >
+                        <Forward size={15} /> Forward
+                      </button>
+                    </>
+                  );
+                })()}
               </div>
             </div>
           ) : (
             <div className="empty-reading">
-              <Mail size={48} color="var(--border-void)" />
+              <Sparkles size={44} color="var(--border-void)" />
               <p>Select a conversation thread or press <strong>C</strong> to compose</p>
             </div>
           )}
         </main>
       </div>
-
-      {/* FLOATING RICH-TEXT COMPOSE MODAL (#6, #7, #8, #19) */}
       {isComposing && (
         <div className="compose-modal">
           <div className="compose-header">
-            <span>New Message {draftId && <small>(Draft saved)</small>}</span>
-            <button onClick={() => setIsComposing(false)}><X size={16} /></button>
+            <span>New P2P Message {draftId && '• Draft Saved'}</span>
+            <button onClick={() => setIsComposing(false)}>✕</button>
           </div>
-          <form onSubmit={handleSendWithUndo}>
+          <form onSubmit={handleQueueSend}>
             <input
               type="text"
               placeholder="To (e.g. friend@elitemail.com)"
@@ -1275,63 +1120,99 @@ export default function App() {
             />
             <input
               type="text"
+              placeholder="Cc (optional)"
+              value={cc}
+              onChange={(e) => setCc(e.target.value)}
+            />
+            <input
+              type="text"
               placeholder="Subject"
               value={subject}
               onChange={(e) => setSubject(e.target.value)}
               required
             />
 
-            {/* Rich Text Toolbar (#7) */}
             <div className="rich-toolbar">
-              <button type="button" onClick={() => applyFormat('bold')} title="Bold"><Bold size={14} /></button>
-              <button type="button" onClick={() => applyFormat('italic')} title="Italic"><Italic size={14} /></button>
-              <button type="button" onClick={() => applyFormat('insertUnorderedList')} title="Bullet List"><List size={14} /></button>
-              <button type="button" onClick={() => applyFormat('formatBlock', 'PRE')} title="Code Block"><Code size={14} /></button>
+              <button type="button" onClick={() => document.execCommand('bold')} title="Bold">
+                <Bold size={14} />
+              </button>
+              <button type="button" onClick={() => document.execCommand('italic')} title="Italic">
+                <Italic size={14} />
+              </button>
+              <button type="button" onClick={() => document.execCommand('insertUnorderedList')} title="List">
+                <List size={14} />
+              </button>
+              <button type="button" onClick={() => document.execCommand('formatBlock', false, 'pre')} title="Code">
+                <Code size={14} />
+              </button>
               <button
                 type="button"
-                onClick={() => {
-                  const url = prompt('Enter link URL:');
-                  if (url) applyFormat('createLink', url);
-                }}
-                title="Insert Link"
+                className={showEmojiPicker ? 'active-tool' : ''}
+                onClick={() => setShowEmojiPicker(!showEmojiPicker)}
+                title="Emoji & Kaomoji Picker"
               >
-                <LinkIcon size={14} />
+                <Smile size={14} />
+              </button>
+              <button
+                type="button"
+                className={showMarkdownPreview ? 'active-tool' : ''}
+                onClick={() => setShowMarkdownPreview(!showMarkdownPreview)}
+                title="Toggle Markdown Preview"
+              >
+                <Eye size={14} />
               </button>
               <button
                 type="button"
                 className={showEncryptInput ? 'active-tool' : ''}
                 onClick={() => setShowEncryptInput(!showEncryptInput)}
-                title="E2E Password Encryption"
+                title="Encrypt with Password"
               >
-                <Shield size={14} />
+                <Lock size={14} />
               </button>
             </div>
+
+            {showEmojiPicker && (
+              <div className="emoji-popover">
+                {QUICK_PICKER_ITEMS.map((item) => (
+                  <button key={item} type="button" onClick={() => insertAtCursor(item)}>
+                    {item}
+                  </button>
+                ))}
+              </div>
+            )}
 
             {showEncryptInput && (
               <div className="encrypt-bar">
                 <Lock size={14} color="var(--ender-teal)" />
                 <input
                   type="password"
-                  placeholder="Set secret password to encrypt body..."
-                  value={encryptPassword}
-                  onChange={(e) => setEncryptPassword(e.target.value)}
+                  placeholder="Set secret password for AES-GCM encryption..."
+                  value={encryptPass}
+                  onChange={(e) => setEncryptPass(e.target.value)}
+                  required
                 />
               </div>
             )}
 
-            <div
-              ref={editorRef}
-              className="rich-editor"
-              contentEditable
-              suppressContentEditableWarning
-            />
+            {showMarkdownPreview ? (
+              <div
+                className="markdown-preview-pane"
+                dangerouslySetInnerHTML={{
+                  __html: renderSimpleMarkdown(editorRef.current?.innerText || '')
+                }}
+              />
+            ) : (
+              <div ref={editorRef} className="rich-editor" contentEditable />
+            )}
 
             {attachments.length > 0 && (
               <div className="compose-attachments">
-                {attachments.map(a => (
-                  <span key={a.id} className="attachment-chip">
-                    {a.name}
-                    <button type="button" onClick={() => setAttachments(prev => prev.filter(x => x.id !== a.id))}>×</button>
+                {attachments.map((att, i) => (
+                  <span key={i} className="attachment-chip">
+                    {att.name}{' '}
+                    <button type="button" onClick={() => setAttachments(attachments.filter((_, idx) => idx !== i))}>
+                      ×
+                    </button>
                   </span>
                 ))}
               </div>
@@ -1341,62 +1222,85 @@ export default function App() {
               <button type="submit" className="primary-btn">Send</button>
               <label className="icon-btn" title="Attach File (Max 2MB)">
                 <Paperclip size={18} />
-                <input type="file" hidden multiple onChange={handleFileAttach} />
+                <input type="file" multiple hidden onChange={handleFileAttach} />
               </label>
             </div>
           </form>
         </div>
       )}
-
-      {/* UNDO SEND TOAST (#11) */}
-      {undoToast && (
-        <div className="undo-toast">
-          <span>Sending to {undoToast.msg.to}...</span>
-          <button onClick={cancelUndoSend}>UNDO</button>
+      {/* Feature #17: Phishing & External Link Warning Modal */}
+      {pendingExternalUrl && (
+        <div className="modal-backdrop" onClick={() => setPendingExternalUrl(null)}>
+          <div className="settings-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="settings-header">
+              <h3 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <ShieldAlert size={18} color="var(--danger-red)" /> External Link Warning
+              </h3>
+              <button className="icon-btn" onClick={() => setPendingExternalUrl(null)}>✕</button>
+            </div>
+            <div className="settings-body">
+              <p style={{ fontSize: '0.88rem', color: 'var(--endstone-muted)' }}>
+                You are leaving EliteMail to visit an external website. Verify the URL below before continuing:
+              </p>
+              <div className="phishing-url-box">{pendingExternalUrl}</div>
+              <div className="btn-row" style={{ justifyContent: 'flex-end' }}>
+                <button onClick={() => setPendingExternalUrl(null)}>Cancel</button>
+                <a
+                  href={pendingExternalUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="primary-btn"
+                  style={{ width: 'auto', textDecoration: 'none' }}
+                  onClick={() => setPendingExternalUrl(null)}
+                >
+                  Open Link <ExternalLink size={14} style={{ marginLeft: 6 }} />
+                </a>
+              </div>
+            </div>
+          </div>
         </div>
       )}
 
-      {/* SETTINGS MODAL (#16, #18, #20) */}
+      {undoToast && (
+        <div className="undo-toast">
+          <span>Sending to {undoToast.msg.to}...</span>
+          <button onClick={handleUndoSend}>UNDO</button>
+        </div>
+      )}
+
       {showSettings && (
         <div className="modal-backdrop" onClick={() => setShowSettings(false)}>
           <div className="settings-modal" onClick={(e) => e.stopPropagation()}>
             <div className="settings-header">
-              <h3>EliteMail Settings</h3>
-              <button className="icon-btn" onClick={() => setShowSettings(false)}><X size={18} /></button>
+              <h3>EliteMail Pro Settings</h3>
+              <button className="icon-btn" onClick={() => setShowSettings(false)}>✕</button>
             </div>
-
             <div className="settings-body">
               <div className="setting-group">
-                <label><Palette size={15} /> Dimension Theme</label>
+                <label>Dimension Theme</label>
                 <div className="btn-row">
-                  <button className={theme === 'end' ? 'active' : ''} onClick={() => setTheme('end')}>End Void</button>
-                  <button className={theme === 'nether' ? 'active' : ''} onClick={() => setTheme('nether')}>Nether Crimson</button>
-                  <button className={theme === 'overworld' ? 'active' : ''} onClick={() => setTheme('overworld')}>Overworld Light</button>
+                  {(['end', 'nether', 'overworld'] as ThemeType).map((t) => (
+                    <button key={t} className={theme === t ? 'active' : ''} onClick={() => setTheme(t)}>
+                      {t.toUpperCase()}
+                    </button>
+                  ))}
                 </div>
               </div>
 
               <div className="setting-group">
-                <label><Layout size={15} /> Interface Layout</label>
+                <label>Interface Layout</label>
                 <div className="btn-row">
-                  <button className={layout === 'gmail' ? 'active' : ''} onClick={() => setLayout('gmail')}>Gmail Cozy</button>
-                  <button className={layout === 'outlook' ? 'active' : ''} onClick={() => setLayout('outlook')}>Outlook Ribbon</button>
+                  <button className={layout === 'gmail' ? 'active' : ''} onClick={() => setLayout('gmail')}>
+                    Gmail Cozy
+                  </button>
+                  <button className={layout === 'outlook' ? 'active' : ''} onClick={() => setLayout('outlook')}>
+                    Outlook Ribbon
+                  </button>
                 </div>
               </div>
 
               <div className="setting-group">
-                <label><Bell size={15} /> Email Signature</label>
-                <input
-                  type="text"
-                  value={signature}
-                  onChange={(e) => {
-                    setSignature(e.target.value);
-                    localStorage.setItem('elitemail_sig', e.target.value);
-                  }}
-                />
-              </div>
-
-              <div className="setting-group">
-                <label><Tag size={15} /> Create Custom Label</label>
+                <label>Create Custom Label</label>
                 <div className="btn-row">
                   <input
                     type="text"
@@ -1404,15 +1308,13 @@ export default function App() {
                     value={newLabelName}
                     onChange={(e) => setNewLabelName(e.target.value)}
                   />
-                  <input type="color" value={newLabelColor} onChange={(e) => setNewLabelColor(e.target.value)} style={{ width: 44, padding: 2 }} />
+                  <input type="color" value={newLabelColor} onChange={(e) => setNewLabelColor(e.target.value)} />
                   <button
-                    className="primary-btn"
-                    style={{ width: 'auto' }}
                     onClick={async () => {
                       if (!newLabelName.trim()) return;
                       await db.labels.add({ id: crypto.randomUUID(), name: newLabelName.trim(), color: newLabelColor });
                       setNewLabelName('');
-                      await refreshData();
+                      refreshData();
                     }}
                   >
                     Add
@@ -1421,47 +1323,28 @@ export default function App() {
               </div>
 
               <div className="setting-group">
-                <label>Mailbox Backup & Restore (.json)</label>
+                <label>Email Signature</label>
+                <input type="text" value={signature} onChange={(e) => setSignature(e.target.value)} />
+              </div>
+
+              <div className="setting-group">
+                <label><Volume2 size={15} /> Sound Chimes</label>
+                <button onClick={() => setSoundEnabled(!soundEnabled)}>
+                  {soundEnabled ? 'Enabled' : 'Muted'}
+                </button>
+              </div>
+
+              <div className="setting-group">
+                <label>IndexedDB Backup & Restore</label>
                 <div className="btn-row">
-                  <button onClick={exportBackup}><Download size={15} /> Export JSON</button>
+                  <button onClick={handleExportBackup}><Download size={14} /> Export JSON</button>
                   <label className="file-btn">
-                    <Upload size={15} /> Import JSON
-                    <input type="file" accept=".json" hidden onChange={importBackup} />
+                    <Upload size={14} /> Import JSON
+                    <input type="file" accept=".json" hidden onChange={handleImportBackup} />
                   </label>
                 </div>
               </div>
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* ADD NEW ACCOUNT MODAL (#15) */}
-      {showAddAccountModal && (
-        <div className="modal-backdrop" onClick={() => setShowAddAccountModal(false)}>
-          <div className="settings-modal" style={{ maxWidth: 380 }} onClick={(e) => e.stopPropagation()}>
-            <div className="settings-header">
-              <h3>Add @elitemail.com Identity</h3>
-              <button className="icon-btn" onClick={() => setShowAddAccountModal(false)}><X size={18} /></button>
-            </div>
-            <form
-              style={{ padding: 20 }}
-              onSubmit={(e) => {
-                e.preventDefault();
-                handleAddOrSwitchAccount(loginInput);
-              }}
-            >
-              <div className="email-input-group">
-                <input
-                  type="text"
-                  placeholder="secondaccount"
-                  value={loginInput}
-                  onChange={(e) => setLoginInput(e.target.value)}
-                  required
-                />
-                <span>@elitemail.com</span>
-              </div>
-              <button type="submit" className="primary-btn">Switch to Account</button>
-            </form>
           </div>
         </div>
       )}
