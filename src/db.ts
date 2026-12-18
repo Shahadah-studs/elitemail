@@ -1,13 +1,17 @@
 import Dexie, { Table } from 'dexie';
-import { EmailMessage } from './types';
+import { EmailMessage, Contact, CustomLabel } from './types';
 
 export class EliteMailDB extends Dexie {
   emails!: Table<EmailMessage, string>;
+  contacts!: Table<Contact, [string, string]>;
+  labels!: Table<CustomLabel, string>;
 
   constructor() {
-    super('EliteMailDatabase');
+    super('EliteMailV2Database');
     this.version(1).stores({
-      emails: 'id, threadId, from, to, timestamp, folder, starred'
+      emails: 'id, owner, threadId, from, to, timestamp, folder, starred, snoozeUntil',
+      contacts: '[owner+email], owner, email',
+      labels: 'id, owner'
     });
   }
 }
