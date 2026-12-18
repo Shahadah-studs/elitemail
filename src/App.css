@@ -769,3 +769,112 @@ font-weight: 600;
 .compose-btn span, .folder-list button span, .sidebar-section { display: none; } 
 .message-list { width: 215px; } 
 }
+
+.reactions-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-void);
+}
+
+.reaction-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: var(--obsidian-dark);
+  border: 1px solid var(--border-void);
+  color: var(--endstone-tint);
+  padding: 4px 10px;
+  border-radius: 16px;
+  font-size: 0.8rem;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.reaction-pill:hover {
+  border-color: var(--purpur-main);
+  transform: translateY(-1px);
+}
+
+.reaction-pill.reacted {
+  background: var(--purpur-glow);
+  border-color: var(--purpur-main);
+  color: var(--text-bright);
+  font-weight: 600;
+}
+
+.quick-replies {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 16px;
+}
+
+.quick-chip {
+  background: var(--obsidian-panel);
+  border: 1px dashed var(--ender-teal);
+  color: var(--ender-teal);
+  padding: 5px 12px;
+  border-radius: 16px;
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.quick-chip:hover {
+  background: var(--ender-teal-bg);
+}
+
+.emoji-popover {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 8px 12px;
+  background: var(--obsidian-dark);
+  border-bottom: 1px solid var(--border-void);
+  max-height: 110px;
+  overflow-y: auto;
+}
+
+.emoji-popover button {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 4px 7px;
+  cursor: pointer;
+  font-size: 0.95rem;
+  color: var(--endstone-tint);
+}
+
+.emoji-popover button:hover {
+  background: var(--obsidian-hover);
+  border-color: var(--purpur-main);
+}
+
+.markdown-preview-pane {
+  padding: 12px 14px;
+  height: 195px;
+  overflow-y: auto;
+  background: var(--obsidian-dark);
+  color: var(--endstone-tint);
+  font-size: 0.9rem;
+  line-height: 1.55;
+}
+
+.phishing-url-box {
+  background: var(--obsidian-dark);
+  border: 1px solid var(--danger-red);
+  color: var(--ender-teal);
+  padding: 10px 12px;
+  border-radius: 8px;
+  font-family: monospace;
+  font-size: 0.82rem;
+  word-break: break-all;
+  margin: 10px 0;
+}
+
+.workspace, .sidebar {
+  min-height: 0;
+}
